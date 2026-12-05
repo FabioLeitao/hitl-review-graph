@@ -66,14 +66,51 @@ class Diff:
 
         return hunks
 
-    def contains(self, file: str, evidence: str) -> bool:
-        """Check if evidence is a literal excerpt of the diff for the given file."""
+    def contains(self, file: str, evidence: str, line: int | None = None) -> bool:
+        """Check if evidence is a literal excerpt of the diff for the given file.
+
+        Args:
+            file: The file path to search in.
+            evidence: The evidence string to find. Must be at least 2 characters.
+            line: Optional line number to restrict the search. If provided, evidence
+                  must be found at exactly this line number.
+
+        Returns:
+            True if evidence is found as a contiguous substring in the diff lines
+            for the given file (and at the given line if specified).
+        """
         if file not in self._file_hunks:
             return False
-        for _, line_content in self._file_hunks[file]:
-            if evidence in line_content:
-                return True
-        return False
+        if len(evidence) < 2:
+            return False
+
+        # Handle multi-line evidence by splitting and searching across consecutive lines
+        evidence_lines = evidence.splitlines()
+        if len(evidence_lines) == 1:
+            # Single-line evidence: search within individual lines
+            for line_num, line_content in self._file_hunks[file]:
+                if line is not None and line_num != line:
+                    continue
+                if evidence in line_content:
+                    return True
+            return False
+        else:
+            # Multi-line evidence: search across consecutive lines
+            for i, (line_num, _line_content) in enumerate(self._file_hunks[file]):
+                if line is not None and line_num != line:
+                    continue
+                # Check if the sequence of lines matches starting from this position
+                if i + len(evidence_lines) > len(self._file_hunks[file]):
+                    continue
+                match = True
+                for j, ev_line in enumerate(evidence_lines):
+                    _, candidate_line = self._file_hunks[file][i + j]
+                    if ev_line not in candidate_line:
+                        match = False
+                        break
+                if match:
+                    return True
+            return False
 
 
 @dataclass
@@ -94,5 +131,11 @@ class ReviewState:
 
 
 def keep_grounded(findings: list[Finding], diff: Diff) -> list[Finding]:
-    """Drop findings whose evidence is not a literal excerpt of the diff."""
-    return [f for f in findings if diff.contains(f.file, f.evidence)]
+    """Drop findings whose evidence is not a literal excerpt of the diff.
+
+    Evidence must:
+    - Be at least 2 characters long
+    - Exist as a contiguous substring in the diff for the given file
+    - Match at the Finding's line number (if the line exists in the diff)
+    """
+    return [f for f in findings if diff.contains(f.file, f.evidence, f.line)]
