@@ -1,0 +1,200 @@
+"""Tests for state types and grounding filter."""
+
+import pytest
+
+from review_graph.state import Diff, Finding, ReviewState
+
+
+class TestFinding:
+    """Tests for Finding validation."""
+
+    def test_valid_finding(self):
+        finding = Finding(
+            file="src/example.py",
+            line=10,
+            severity="high",
+            claim="SQL injection vulnerability",
+            evidence='query = f"SELECT * FROM users WHERE id = {user_id}"',
+        )
+        assert finding.file == "src/example.py"
+        assert finding.line == 10
+        assert finding.severity == "high"
+
+    def test_invalid_empty_file(self):
+        with pytest.raises(ValueError, match="file cannot be empty"):
+            Finding(file="", line=10, severity="high", claim="test", evidence="test")
+
+    def test_invalid_line_zero(self):
+        with pytest.raises(ValueError, match="line must be >= 1"):
+            Finding(file="test.py", line=0, severity="high", claim="test", evidence="test")
+
+    def test_invalid_empty_claim(self):
+        with pytest.raises(ValueError, match="claim cannot be empty"):
+            Finding(file="test.py", line=10, severity="high", claim="", evidence="test")
+
+    def test_invalid_empty_evidence(self):
+        with pytest.raises(ValueError, match="evidence cannot be empty"):
+            Finding(file="test.py", line=10, severity="high", claim="test", evidence="")
+
+
+class TestDiff:
+    """Tests for Diff parsing and evidence checking."""
+
+    def test_parse_simple_diff(self):
+        diff_content = """diff --git a/src/example.py b/src/example.py
+index 123..456 100644
+--- a/src/example.py
++++ b/src/example.py
+@@ -1,3 +1,4 @@
+ def hello():
++    print("hello")
+     return "world"
+"""
+        diff = Diff(content=diff_content)
+        assert "src/example.py" in diff._file_hunks
+        hunks = diff._file_hunks["src/example.py"]
+        assert len(hunks) == 3  # context line + added line + context line
+        assert hunks[0] == (1, "def hello():")
+        assert hunks[1] == (2, '    print("hello")')
+        assert hunks[2] == (3, '    return "world"')
+
+    def test_contains_evidence_found(self):
+        diff_content = """diff --git a/src/example.py b/src/example.py
+index 123..456 100644
+--- a/src/example.py
++++ b/src/example.py
+@@ -1,3 +1,4 @@
+ def hello():
++    print("hello")
+     return "world"
+"""
+        diff = Diff(content=diff_content)
+        assert diff.contains("src/example.py", 'print("hello")') is True
+        assert diff.contains("src/example.py", "hello") is True
+
+    def test_contains_evidence_not_found(self):
+        diff_content = """diff --git a/src/example.py b/src/example.py
+index 123..456 100644
+--- a/src/example.py
++++ b/src/example.py
+@@ -1,3 +1,4 @@
+ def hello():
++    print("hello")
+     return "world"
+"""
+        diff = Diff(content=diff_content)
+        assert diff.contains("src/example.py", 'print("world")') is False
+        assert diff.contains("src/example.py", "nonexistent") is False
+
+    def test_contains_wrong_file(self):
+        diff_content = """diff --git a/src/example.py b/src/example.py
+index 123..456 100644
+--- a/src/example.py
++++ b/src/example.py
+@@ -1,3 +1,4 @@
+ def hello():
++    print("hello")
+     return "world"
+"""
+        diff = Diff(content=diff_content)
+        assert diff.contains("src/other.py", 'print("hello")') is False
+
+    def test_removed_lines_not_in_new_file(self):
+        """Removed lines (-) should not advance line numbers in new file."""
+        diff_content = """diff --git a/src/example.py b/src/example.py
+index 123..456 100644
+--- a/src/example.py
++++ b/src/example.py
+@@ -1,4 +1,3 @@
+ def hello():
+-    print("old")
+     return "world"
+"""
+        diff = Diff(content=diff_content)
+        hunks = diff._file_hunks["src/example.py"]
+        # Line numbers should be 1, 2 (not 1, 3)
+        assert hunks[0] == (1, "def hello():")
+        assert hunks[1] == (2, '    return "world"')
+
+
+class TestKeepGrounded:
+    """Tests for the keep_grounded filter function."""
+
+    def test_keep_grounded_filters_ungrounded_findings(self):
+        diff_content = """diff --git a/src/example.py b/src/example.py
+index 123..456 100644
+--- a/src/example.py
++++ b/src/example.py
+@@ -1,3 +1,4 @@
+ def hello():
++    print("hello")
+     return "world"
+"""
+        diff = Diff(content=diff_content)
+        findings = [
+            Finding(
+                file="src/example.py",
+                line=2,
+                severity="high",
+                claim="Print statement added",
+                evidence='print("hello")',  # This exists in diff
+            ),
+            Finding(
+                file="src/example.py",
+                line=2,
+                severity="medium",
+                claim="Print statement added",
+                evidence='print("goodbye")',  # This does NOT exist in diff
+            ),
+        ]
+
+        from review_graph.state import keep_grounded
+
+        grounded = keep_grounded(findings, diff)
+        assert len(grounded) == 1
+        assert grounded[0].evidence == 'print("hello")'
+
+    def test_keep_grounded_empty_list(self):
+        diff = Diff(content="")
+        from review_graph.state import keep_grounded
+
+        assert keep_grounded([], diff) == []
+
+    def test_keep_grounded_all_ungrounded(self):
+        diff_content = """diff --git a/src/example.py b/src/example.py
+index 123..456 100644
+--- a/src/example.py
++++ b/src/example.py
+@@ -1,3 +1,4 @@
+ def hello():
++    print("hello")
+     return "world"
+"""
+        diff = Diff(content=diff_content)
+        findings = [
+            Finding(
+                file="src/example.py",
+                line=2,
+                severity="high",
+                claim="Test",
+                evidence="nonexistent",
+            ),
+        ]
+
+        from review_graph.state import keep_grounded
+
+        assert keep_grounded(findings, diff) == []
+
+
+class TestReviewState:
+    """Tests for ReviewState."""
+
+    def test_initial_state(self):
+        diff = Diff(content="")
+        state = ReviewState(diff=diff, thread_id="test-1")
+        assert state.thread_id == "test-1"
+        assert state.findings == []
+        assert state.decisions == {}
+        assert state.metrics == {}
+        assert state.human_decision is None
+        assert state.report is None
