@@ -185,6 +185,104 @@ index 123..456 100644
 
         assert keep_grounded(findings, diff) == []
 
+    def test_keep_grounded_rejects_single_char_evidence(self):
+        """Single-character evidence should be rejected as too short to be meaningful."""
+        diff_content = """diff --git a/src/example.py b/src/example.py
+index 123..456 100644
+--- a/src/example.py
++++ b/src/example.py
+@@ -1,3 +1,4 @@
+ def hello():
++    print("hello")
+     return "world"
+ """
+        diff = Diff(content=diff_content)
+        findings = [
+            Finding(
+                file="src/example.py",
+                line=2,
+                severity="high",
+                claim="Test",
+                evidence="p",  # Single character - should be rejected
+            ),
+        ]
+
+        from review_graph.state import keep_grounded
+
+        assert keep_grounded(findings, diff) == []
+
+    def test_keep_grounded_rejects_empty_evidence(self):
+        """Empty evidence should be rejected (validated at Finding creation)."""
+        from review_graph.state import Finding
+
+        # Finding creation should reject empty evidence
+        with pytest.raises(ValueError, match="evidence cannot be empty"):
+            Finding(
+                file="src/example.py",
+                line=2,
+                severity="high",
+                claim="Test",
+                evidence="",
+            )
+
+    def test_keep_grounded_checks_line_number(self):
+        """Finding.line should be validated against the diff's line numbers."""
+        diff_content = """diff --git a/src/example.py b/src/example.py
+index 123..456 100644
+--- a/src/example.py
++++ b/src/example.py
+@@ -1,3 +1,4 @@
+ def hello():
++    print("hello")
+     return "world"
+ """
+        diff = Diff(content=diff_content)
+        # Line 999 doesn't exist in the diff
+        findings = [
+            Finding(
+                file="src/example.py",
+                line=999,
+                severity="high",
+                claim="Test",
+                evidence='print("hello")',  # Evidence exists but at wrong line
+            ),
+        ]
+
+        from review_graph.state import keep_grounded
+
+        # Should reject because line 999 doesn't exist in the diff
+        assert keep_grounded(findings, diff) == []
+
+    def test_keep_grounded_multiline_evidence(self):
+        """Multi-line evidence should match when it spans multiple lines in the diff."""
+        diff_content = """diff --git a/src/example.py b/src/example.py
+index 123..456 100644
+--- a/src/example.py
++++ b/src/example.py
+@@ -1,3 +1,5 @@
+ def hello():
++    print("hello")
++    print("world")
+     return "world"
+ """
+        diff = Diff(content=diff_content)
+        findings = [
+            Finding(
+                file="src/example.py",
+                line=2,
+                severity="high",
+                claim="Two print statements added",
+                evidence='print("hello")\n    print("world")',  # Multi-line evidence
+            ),
+        ]
+
+        from review_graph.state import keep_grounded
+
+        # Should accept multi-line evidence that exists in the diff
+        grounded = keep_grounded(findings, diff)
+        assert len(grounded) == 1
+        assert grounded[0].evidence == 'print("hello")\n    print("world")'
+
 
 class TestReviewState:
     """Tests for ReviewState."""
