@@ -5,4 +5,15 @@ Decidido por: usuário
 Paradas adiadas:
 Lint: lint-here obrigatório antes da entrega (linha LINT_HERE_EXIT no PR, sem falha nova contra o main)
 Proteção do main: não aplicada
-Dev externo: opencode (issue #4 e correções)
+Dev externo: opencode (issue #4 e correções; testes de aceitação e desenhos de risco baixo e padrão)
+
+## Como usar personas e agentes no OpenCode (painel herdr)
+
+- Painel do OpenCode: `herdr agent start <nome> --kind opencode --pane <id>`; nunca `opencode run` (headless proibido). Sem worktree: branch no clone.
+- **Persona do papel:** `shift+tab` no painel troca o agente (Build, Plan e as personas em ordem alfabética). Confira no rodapé (ex.: `Qa-Senior · Auto`) antes de enviar. Papéis: arquiteto = `Arquiteto-Senior` (desenho), QA = `Qa-Senior` (testes de aceitação), dev = `Backend-Dev-Senior`/`Frontend-Dev-Senior`, revisão = `Revisor-Senior`.
+- **Modelo:** Auto do FreeLLMAPI primeiro; fixar (ex.: Luna) só se o Auto falhar na tarefa, registrando o motivo. Troca por `/models`, filtro, Enter.
+- **Missão:** `/goal` pelo seletor (digite `/goal`, confira que é a linha de cima, `Tab`), depois ` Read <brief.md> and reach that goal`, `Enter`. Rodapé deve mostrar `◎ goal`. Brief em arquivo, inglês, curto; uma tarefa por vez.
+- **Skills:** a persona já carrega as suas fixas; no goal/steer vão só as específicas, cada `@skill` pelo seletor + `Tab` (texto colado sem Tab não carrega). Só as com `allow` em `~/.config/opencode/opencode.json`.
+- **Steer:** o OpenCode aceita mensagem no meio do goal (`Enter`); mande cedo e curto. Se um seletor `@` estiver aberto, resolva com `Tab` antes do `Enter`, senão o texto fica na caixa. Diálogo de permissão aberto engole o texto: resolva primeiro.
+- **Esperar sem polling:** `herdr agent wait`; ler a tela só ao fim ou quando bloquear.
+- **Conferência do PM:** `git status`, `git diff --stat`, rodar `uv run pytest -q` e `lint-here` por conta própria; commit é do PM; o dev externo não faz commit nem push.
