@@ -331,6 +331,8 @@ class TestCliContract:
         assert result.returncode == 0
         assert result.stdout == (
             "reviewer: inconclusive attempts=2 kept=0 dropped=0\n"
+            "security: inconclusive attempts=2 kept=0 dropped=0\n"
+            "adversarial: inconclusive attempts=2 kept=0 dropped=0\n"
             "paused at human_gate: thread b2-valid\n"
         )
 

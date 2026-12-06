@@ -747,7 +747,6 @@ class TestIncrementBModelNodes:
         assert result.returncode == 0, result.stderr
         assert "reviewer: ok attempts=1 kept=0 dropped=1" in result.stdout.splitlines(), result.stdout
 
-    @pytest.mark.xfail(strict=True, reason="pending #4 B4: security and adversarial nodes")
     def test_A4_B_3_all_three_nodes_inconclusive_in_order(self, tmp_path: Path):
         """A4-B-3: invalid security answer and absent adversarial key -> both inconclusive, in order."""
         result, _ = run_to_gate(tmp_path, TEST_PY_DIFF, "fake_model_two_invalid.json", "three-nodes-thread")
@@ -759,7 +758,6 @@ class TestIncrementBModelNodes:
         assert order == ["reviewer", "security", "adversarial"], result.stdout
         assert lines[-1] == "paused at human_gate: thread three-nodes-thread", result.stdout
 
-    @pytest.mark.xfail(strict=True, reason="pending #4 B4: security and adversarial nodes")
     def test_A4_B_4_grounded_findings_of_three_nodes_in_report(self, tmp_path: Path):
         """A4-B-4: grounded findings (lines 15, 13, 16) reach the report after --approve."""
         thread_id = "three-grounded-thread"
@@ -769,7 +767,6 @@ class TestIncrementBModelNodes:
         assert "Hardcoded secret key exposed" in report
         assert "Function returns result without validation" in report
 
-    @pytest.mark.xfail(strict=True, reason="pending #4 B5: node status section in the report")
     def test_A4_B_5_report_lists_node_status(self, tmp_path: Path):
         """A4-B-5: report has `## Node status` and the inconclusive reviewer line."""
         thread_id = "node-status-thread"

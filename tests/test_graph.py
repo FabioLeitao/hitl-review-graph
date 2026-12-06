@@ -2,6 +2,7 @@
 
 import tempfile
 from pathlib import Path
+from typing import Any, cast
 
 from review_graph.graph import Diff, Finding, ReviewState
 
@@ -52,6 +53,41 @@ class TestGraphCreation:
 
         saver = SqliteSaver.from_conn_string(":memory:")
         assert saver is not None
+
+    def test_D4_B4_1_model_runs_all_three_nodes(self):
+        from review_graph.graph import create_review_graph
+
+        def provider(node, prompt):
+            return '{"findings": []}'
+
+        graph = create_review_graph(model=provider)
+        result = cast(Any, graph).invoke(
+            ReviewState(
+                diff=Diff("diff --git a/a.py b/a.py\n+++ b/a.py\n@@ -1 +1 @@\n+safe\n"),
+                thread_id="b4-test",
+            ),
+            config={"configurable": {"thread_id": "b4-test"}},
+        )
+
+        assert list(result["decisions"]) == ["reviewer", "security", "adversarial"]
+        assert list(result["metrics"]) == ["reviewer", "security", "adversarial"]
+
+
+def test_D4_B5_1_report_lists_node_status():
+    from review_graph.graph import write_report_node
+
+    state = ReviewState(
+        diff=Diff(""),
+        thread_id="b5-test",
+        decisions={"reviewer": "inconclusive"},
+        metrics={"reviewer": {"attempts": 2}},
+    )
+
+    result = write_report_node(state)
+
+    assert result.report is not None
+    assert "## Node status" in result.report
+    assert "- reviewer: inconclusive (attempts: 2)" in result.report
 
 
 class TestHumanGate:

@@ -50,15 +50,20 @@ def create_review_graph(checkpointer=None, model=None) -> StateGraph:
 
     if model is None:
         builder.add_node("reviewer", reviewer_node)
+        builder.add_node("security", security_node)
+        builder.add_node("adversarial", adversarial_node)
     else:
-        reviewer_model_node = make_model_node("reviewer", model)
+        def model_node(name: str):
+            provider_node = make_model_node(name, model)
 
-        def reviewer_with_model(state: ReviewState) -> dict:
-            return reviewer_model_node(state)
+            def run(state: ReviewState) -> dict:
+                return provider_node(state)
 
-        builder.add_node("reviewer", reviewer_with_model)
-    builder.add_node("security", security_node)
-    builder.add_node("adversarial", adversarial_node)
+            return run
+
+        builder.add_node("reviewer", model_node("reviewer"))
+        builder.add_node("security", model_node("security"))
+        builder.add_node("adversarial", model_node("adversarial"))
     builder.add_node("human_gate", human_gate_node)
     builder.add_node("write_report", write_report_node)
 
@@ -129,6 +134,11 @@ def write_report_node(state: ReviewState) -> ReviewState:
             report_lines.append("")
     else:
         report_lines.append("No valid findings to report.")
+
+    if state.decisions:
+        report_lines.append("\n## Node status")
+        for node, status in state.decisions.items():
+            report_lines.append(f"- {node}: {status} (attempts: {state.metrics[node]['attempts']})")
 
     state.report = "\n".join(report_lines)
     return state
