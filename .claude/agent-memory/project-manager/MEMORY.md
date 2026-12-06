@@ -1,0 +1,2 @@
+- [Rodada em andamento](rodada-em-andamento.md) — 2026-12-05: V1, issue #4, próximos passos e restrições
+- [Persona no OpenCode](feedback-opencode-persona.md) — trocar para a persona do papel antes de enviar
