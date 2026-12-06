@@ -166,6 +166,14 @@ def main() -> int:
                 sys.stdout.write(f"paused at human_gate: thread {args.thread}\n")
                 return 0
 
+            for node in ("reviewer", "security", "adversarial"):
+                metrics = result.get("metrics", {}).get(node)
+                if metrics:
+                    status = result.get("decisions", {}).get(node, "inconclusive")
+                    sys.stdout.write(
+                        f"{node}: {status} attempts={metrics['attempts']} "
+                        f"kept={metrics['kept']} dropped={metrics['dropped']}\n"
+                    )
             sys.stdout.write(f"paused at human_gate: thread {args.thread}\n")
             return 0
 

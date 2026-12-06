@@ -600,7 +600,6 @@ class TestTwoInvalidModelAnswersInconclusive:
     observa de fora é a linha do stdout, nunca os bytes do checkpoint.
     """
 
-    @pytest.mark.xfail(strict=True, reason="pending #4 B3b: reviewer node with 2-attempt cap")
     def test_A4_B_1_two_invalid_responses_node_shows_inconclusive(self, tmp_path: Path):
         """A4-B-1: 2 invalid answers -> exit 0 and stdout `reviewer: inconclusive attempts=2 ...`."""
         diff_path = tmp_path / "invalid.diff"
@@ -742,7 +741,6 @@ class TestMcpToolWorking:
 class TestIncrementBModelNodes:
     """Increment B (docs/desenho/4.md, "Aceitação do incremento B"): model nodes, cap, grounding."""
 
-    @pytest.mark.xfail(strict=True, reason="pending #4 B3b: reviewer node with grounding")
     def test_A4_B_2_fabricated_evidence_is_dropped_and_counted(self, tmp_path: Path):
         """A4-B-2: ungrounded finding -> `reviewer: ok attempts=1 kept=0 dropped=1`."""
         result, _ = run_to_gate(tmp_path, EXAMPLE_PY_DIFF, "fake_model_fabricated_evidence.json", "grounding-thread")

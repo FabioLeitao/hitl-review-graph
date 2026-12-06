@@ -329,7 +329,10 @@ class TestCliContract:
         )
 
         assert result.returncode == 0
-        assert result.stdout == "paused at human_gate: thread b2-valid\n"
+        assert result.stdout == (
+            "reviewer: inconclusive attempts=2 kept=0 dropped=0\n"
+            "paused at human_gate: thread b2-valid\n"
+        )
 
     def test_checkpoint_dir_flag_override(self):
         """--checkpoint-dir overrides HITL_CHECKPOINT_DIR and defaults."""

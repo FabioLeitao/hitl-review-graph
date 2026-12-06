@@ -5,7 +5,8 @@ import json
 import pytest
 from pydantic import ValidationError
 
-from review_graph.nodes.common import NodeResponse, call_node_model
+from review_graph.nodes.common import NodeResponse, call_node_model, make_model_node
+from review_graph.state import Diff
 
 VALID_FINDING = {
     "file": "src/app.py",
@@ -93,3 +94,32 @@ def test_D4_B3_6_schema_allows_extra_keys_but_requires_findings():
     assert valid.findings == []
     with pytest.raises(ValidationError):
         NodeResponse.model_validate({"invalid_field": 1})
+
+
+def test_D4_B3_7_model_node_drops_ungrounded_findings():
+    state = type(
+        "State",
+        (),
+        {
+            "diff": Diff("diff --git a/src/app.py b/src/app.py\n"
+                         "+++ b/src/app.py\n@@ -1 +1 @@\n"
+                         "+safe change\n"),
+            "findings": [],
+            "decisions": {},
+            "metrics": {},
+        },
+    )()
+    def model(node, prompt):
+        return json.dumps({"findings": [VALID_FINDING]})
+
+    result = make_model_node("reviewer", model)(state)
+
+    assert result["findings"] == []
+    assert result["metrics"]["reviewer"]["kept"] == 0
+    assert result["metrics"]["reviewer"]["dropped"] == 1
+
+
+def test_D4_B3_8_model_node_without_model_returns_empty_update():
+    state = type("State", (), {})()
+
+    assert make_model_node("reviewer", None)(state) == {}

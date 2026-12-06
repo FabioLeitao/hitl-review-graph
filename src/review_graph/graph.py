@@ -46,7 +46,17 @@ def create_review_graph(checkpointer=None, model=None) -> StateGraph:
 
     # Define nodes
     builder.add_node("load_diff", load_diff_node)
-    builder.add_node("reviewer", reviewer_node)
+    from review_graph.nodes.common import make_model_node
+
+    if model is None:
+        builder.add_node("reviewer", reviewer_node)
+    else:
+        reviewer_model_node = make_model_node("reviewer", model)
+
+        def reviewer_with_model(state: ReviewState) -> dict:
+            return reviewer_model_node(state)
+
+        builder.add_node("reviewer", reviewer_with_model)
     builder.add_node("security", security_node)
     builder.add_node("adversarial", adversarial_node)
     builder.add_node("human_gate", human_gate_node)

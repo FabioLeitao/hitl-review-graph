@@ -5,11 +5,12 @@ from __future__ import annotations
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from review_graph.model import Provider
+from review_graph.state import Finding, keep_grounded
 
 MAX_ATTEMPTS = 2
 
@@ -73,3 +74,37 @@ def call_node_model(
         latency_ms=round(total_latency),
         error=error,
     )
+
+
+def make_model_node(name: str, model: Provider | None) -> Callable[[Any], dict]:
+    """Build a graph node backed by an optional model provider."""
+    if model is None:
+        return lambda state: {}
+
+    def node(state: Any) -> dict:
+        diff = state.diff
+        prompt = (
+            f"You are the {name} reviewer. Return JSON matching this schema: "
+            f"{NodeResponse.model_json_schema()}\n\nDiff:\n{diff.content}"
+        )
+        outcome = call_node_model(name, prompt, model)
+        findings = [Finding(**finding.model_dump()) for finding in outcome.findings]
+        kept = keep_grounded(findings, diff)
+        decisions = {**state.decisions, name: outcome.status}
+        metrics = {
+            **state.metrics,
+            name: {
+                "attempts": outcome.attempts,
+                "latency_ms": outcome.latency_ms,
+                "tokens": None,
+                "kept": len(kept),
+                "dropped": len(outcome.findings) - len(kept),
+            },
+        }
+        return {
+            "findings": state.findings + kept,
+            "decisions": decisions,
+            "metrics": metrics,
+        }
+
+    return node
