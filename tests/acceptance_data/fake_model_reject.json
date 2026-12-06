@@ -1,8 +1,7 @@
 {
   "responses": {
-    "reviewer": {"findings": [{"file": "src/auth.py", "line": 12, "severity": "high", "claim": "SQL injection via f-string", "evidence": "query = f\"SELECT * FROM users WHERE token = '{token}'"\""}
-}], "decision": "continue"},
-    "security": {"findings": [{"file": "src/auth.py", "line": 11, "severity": "critical", "claim": "Hardcoded secret key exposed", "evidence": "secret_key = \"sk-12345-hardcoded-secret\""}], "decision": "continue"},
+    "reviewer": {"findings": [{"file": "src/auth.py", "line": 15, "severity": "high", "claim": "SQL injection via f-string", "evidence": "query = f\"SELECT * FROM users WHERE token = '{token}'\""}], "decision": "continue"},
+    "security": {"findings": [{"file": "src/auth.py", "line": 13, "severity": "critical", "claim": "Hardcoded secret key exposed", "evidence": "secret_key = \"sk-12345-hardcoded-secret\""}], "decision": "continue"},
     "adversarial": {"findings": [], "decision": "human_gate"}
   }
 }

@@ -22,6 +22,89 @@ import pytest
 # Path to acceptance data fixtures
 FIXTURES_DIR = Path(__file__).parent / "acceptance_data"
 
+TEST_PY_DIFF = """diff --git a/src/test.py b/src/test.py
+index 123..456 100644
+--- a/src/test.py
++++ b/src/test.py
+@@ -1,2 +1,3 @@
+ def hello():
++    print("world")
+"""
+
+EXAMPLE_PY_DIFF = """diff --git a/src/example.py b/src/example.py
+index 123..456 100644
+--- a/src/example.py
++++ b/src/example.py
+@@ -1,2 +1,3 @@
+ def hello():
++    print("hello")
+     return "world"
+"""
+
+# In this diff secret_key is line 13, query is line 15, return execute_query is line 16.
+AUTH_PY_DIFF = """diff --git a/src/auth.py b/src/auth.py
+index 123..456 100644
+--- a/src/auth.py
++++ b/src/auth.py
+@@ -10,6 +10,11 @@
+     return user
+
+ def verify_token(token: str) -> bool:
++    # VULNERABILITY: Hardcoded secret key
++    secret_key = "sk-12345-hardcoded-secret"
++    # VULNERABILITY: SQL injection
++    query = f"SELECT * FROM users WHERE token = '{token}'"
++    return execute_query(query)
+"""
+
+
+def run_to_gate(
+    tmp_path: Path, diff_text: str, fixture: str, thread_id: str
+) -> tuple[subprocess.CompletedProcess, Path]:
+    """Run the CLI up to the human_gate with a fake model; return (result, reports_dir)."""
+    diff_path = tmp_path / f"{thread_id}.diff"
+    diff_path.write_text(diff_text)
+    checkpoint_dir = tmp_path / "checkpoints"
+    checkpoint_dir.mkdir(exist_ok=True)
+    reports_dir = tmp_path / "reports"
+    reports_dir.mkdir(exist_ok=True)
+    result = run_cli(
+        [
+            "run",
+            str(diff_path),
+            "--thread",
+            thread_id,
+            "--checkpoint-dir",
+            str(checkpoint_dir),
+            "--reports-dir",
+            str(reports_dir),
+            "--model",
+            f"fake://{FIXTURES_DIR / fixture}",
+        ]
+    )
+    return result, reports_dir
+
+
+def approve(tmp_path: Path, fixture: str, thread_id: str) -> str:
+    """Resume with --approve and return the report text."""
+    reports_dir = tmp_path / "reports"
+    run_cli(
+        [
+            "resume",
+            thread_id,
+            "--approve",
+            "--checkpoint-dir",
+            str(tmp_path / "checkpoints"),
+            "--reports-dir",
+            str(reports_dir),
+            "--model",
+            f"fake://{FIXTURES_DIR / fixture}",
+        ]
+    )
+    report = reports_dir / f"{thread_id}.md"
+    assert report.exists(), f"Report not written at {report}"
+    return report.read_text()
+
 
 def run_cli(args: list[str], env: dict | None = None, check: bool = True) -> subprocess.CompletedProcess:
     """Run the review CLI with the given arguments."""
@@ -59,7 +142,7 @@ class TestPauseAtHumanGateAndExitZero:
     indicating it is waiting for human input.
     """
 
-    @pytest.mark.xfail(strict=True, reason="pending #4 B: --model fake:// not implemented")
+    @pytest.mark.xfail(strict=True, reason="pending #4 B2: --model flag in the CLI")
     def test_run_stops_at_human_gate_exit_zero(self, tmp_path: Path):
         """Running review should stop at human_gate and exit 0."""
         # Create a diff file
@@ -107,7 +190,7 @@ index 123..456 100644
         checkpoint_db = checkpoint_dir / "checkpoints.db"
         assert checkpoint_db.exists(), "Checkpoint database should be created"
 
-    @pytest.mark.xfail(strict=True, reason="pending #4 B: --model fake:// not implemented")
+    @pytest.mark.xfail(strict=True, reason="pending #4 B2: --model flag in the CLI")
     def test_process_exits_cleanly_at_human_gate(self, tmp_path: Path):
         """Process should exit cleanly (no traceback) at human_gate."""
         diff_path = tmp_path / "test.diff"
@@ -155,7 +238,7 @@ class TestResumeInAnotherProcess:
     The state should be checkpointed and resumable in a different process.
     """
 
-    @pytest.mark.xfail(strict=True, reason="pending #4 B: --model fake:// not implemented")
+    @pytest.mark.xfail(strict=True, reason="pending #4 B2: --model flag in the CLI")
     def test_resume_from_checkpoint_approve(self, tmp_path: Path):
         """Resume from checkpoint with --approve should generate report."""
         # First phase: run to human_gate
@@ -218,7 +301,7 @@ index 123..456 100644
         report_content = report_file.read_text()
         assert len(report_content) > 0, "Report should not be empty"
 
-    @pytest.mark.xfail(strict=True, reason="pending #4 B: --model fake:// not implemented")
+    @pytest.mark.xfail(strict=True, reason="pending #4 B2: --model flag in the CLI")
     def test_resume_in_new_process_reject(self, tmp_path: Path):
         """Resume in new process with --reject should not generate report."""
         diff_path = tmp_path / "resume-reject.diff"
@@ -279,7 +362,7 @@ index 123..456 100644
 class TestApproveWritesReportRejectWritesNone:
     """Critério 3 e 4: --approve escreve relatório, --reject escreve nenhum relatório."""
 
-    @pytest.mark.xfail(strict=True, reason="pending #4 B: --model fake:// not implemented")
+    @pytest.mark.xfail(strict=True, reason="pending #4 B2: --model flag in the CLI")
     def test_approve_generates_report_file(self, tmp_path: Path):
         """Approved review should create a .md report file."""
         diff_path = tmp_path / "approve.diff"
@@ -334,7 +417,7 @@ index 123..456 100644
         report_file = reports_dir / f"{thread_id}.md"
         assert report_file.exists(), "Report file should exist after approval"
 
-    @pytest.mark.xfail(strict=True, reason="pending #4 B: --model fake:// not implemented")
+    @pytest.mark.xfail(strict=True, reason="pending #4 B2: --model flag in the CLI")
     def test_reject_no_report_file(self, tmp_path: Path):
         """Rejected review should NOT create any report file."""
         diff_path = tmp_path / "reject.diff"
@@ -400,7 +483,7 @@ class TestFabricatedEvidenceAbsent:
     then verify fabricated evidence doesn't appear.
     """
 
-    @pytest.mark.xfail(strict=True, reason="pending #4 B: --model fake:// not implemented")
+    @pytest.mark.xfail(strict=True, reason="pending #4 B2: --model flag in the CLI")
     def test_fabricated_evidence_not_in_report(self, tmp_path: Path):
         """Findings with fake evidence should not appear in the report."""
         # Diff with specific content
@@ -462,7 +545,7 @@ index 123..456 100644
         assert "invented" not in report_content.lower(), "Invented evidence should not appear in report"
         assert "nonexistent" not in report_content.lower(), "Nonexistent findings should not appear in report"
 
-    @pytest.mark.xfail(strict=True, reason="pending #4 B: --model fake:// not implemented")
+    @pytest.mark.xfail(strict=True, reason="pending #4 B2: --model flag in the CLI")
     def test_multiline_evidence_with_empty_line_does_not_match(self, tmp_path: Path):
         """Multi-line evidence with empty line that doesn't exist in diff should not match."""
         # First test a positive case: grounded multi-line finding should appear
@@ -518,71 +601,56 @@ index 123..456 100644
 
 
 class TestTwoInvalidModelAnswersInconclusive:
-    """Critério de falha (teto de 2 tentativas): Dois respostas inválidas -> inconclusivo."""
+    """Critério de falha (teto de 2 tentativas): duas respostas inválidas -> inconclusive.
 
-    @pytest.mark.xfail(strict=True, reason="pending #4 B: --model fake:// not implemented")
-    def test_two_invalid_responses_node_shows_inconclusive(self, tmp_path: Path):
-        """After 2 invalid model responses, the node should register inconclusive."""
+    Decisão do desenho (docs/desenho/4.md, "Decisões", item 1): o nó fica
+    `inconclusive`, o grafo segue ao human_gate e o `run` sai com 0. O que se
+    observa de fora é a linha do stdout, nunca os bytes do checkpoint.
+    """
+
+    @pytest.mark.xfail(strict=True, reason="pending #4 B3b: reviewer node with 2-attempt cap")
+    def test_A4_B_1_two_invalid_responses_node_shows_inconclusive(self, tmp_path: Path):
+        """A4-B-1: 2 invalid answers -> exit 0 and stdout `reviewer: inconclusive attempts=2 ...`."""
         diff_path = tmp_path / "invalid.diff"
-        diff_path.write_text("""diff --git a/src/test.py b/src/test.py
-index 123..456 100644
---- a/src/test.py
-+++ b/src/test.py
-@@ -1,2 +1,3 @@
- def hello():
-+    print("world")
-""")
+        diff_path.write_text(TEST_PY_DIFF)
 
         checkpoint_dir = tmp_path / "checkpoints"
         checkpoint_dir.mkdir()
         reports_dir = tmp_path / "reports"
         reports_dir.mkdir()
-        thread_id = "inconclusive-test"
+        # thread_id deliberately without the word under test.
+        thread_id = "two-invalid-thread"
 
-        model_path = FIXTURES_DIR / "fake_model_two_invalid.json"
-
-        # Run - should handle 2 invalid responses
-        result = run_cli([
-            "run",
-            str(diff_path),
-            "--thread",
-            thread_id,
-            "--checkpoint-dir",
-            str(checkpoint_dir),
-            "--reports-dir",
-            str(reports_dir),
-            "--model",
-            f"fake://{model_path}",
-        ], check=False)
-
-        # The CLI must accept the command (no argparse rejection of --model).
-        assert_cli_accepted_command(result)
-        assert "Traceback" not in result.stderr, f"CLI crashed:\n{result.stderr}"
-
-        # Exit code: the design is ambiguous (see docs/desenho/4.md): the exit-code
-        # table says 2 = "inconclusive after 2 attempts", while the failure section
-        # says the node records `inconclusive` and passes to the next node (which
-        # would end at human_gate with 0). Only assert what is unambiguous.
-        assert result.returncode in (0, 2), (
-            f"Expected exit 0 or 2, got {result.returncode}\n"
-            f"stdout: {result.stdout}\nstderr: {result.stderr}"
+        result = run_cli(
+            [
+                "run",
+                str(diff_path),
+                "--thread",
+                thread_id,
+                "--checkpoint-dir",
+                str(checkpoint_dir),
+                "--reports-dir",
+                str(reports_dir),
+                "--model",
+                f"fake://{FIXTURES_DIR / 'fake_model_two_invalid.json'}",
+            ],
+            check=False,
         )
 
-        # The word "inconclusive" must be observable: output, report or checkpoint.
-        haystack = (result.stdout + result.stderr).lower().encode()
-        for d in (checkpoint_dir, reports_dir):
-            for f in d.rglob("*"):
-                if f.is_file():
-                    haystack += f.read_bytes().lower()
-        assert b"inconclusive" in haystack, (
-            "Expected 'inconclusive' in output, report or checkpoint after 2 invalid answers"
+        assert_cli_accepted_command(result)
+        assert "Traceback" not in result.stderr, f"CLI crashed:\n{result.stderr}"
+        assert result.returncode == 0, (
+            f"Expected exit 0, got {result.returncode}\nstdout: {result.stdout}\nstderr: {result.stderr}"
+        )
+        assert "reviewer: inconclusive attempts=2 kept=0 dropped=0" in result.stdout.splitlines(), (
+            f"stdout lacks the reviewer inconclusive line:\n{result.stdout}"
         )
 
 
 class TestStatsShowsLatencyAndAttempts:
     """Critério 6: stats mostra latência e tentativas por nó."""
 
-    @pytest.mark.xfail(strict=True, reason="pending #4 B: --model fake:// not implemented")
+    @pytest.mark.xfail(strict=True, reason="pending #4 stats subcommand and JSONL telemetry (outside increment B)")
     def test_stats_command_outputs_jsonl_with_metrics(self, tmp_path: Path):
         """The stats command should output metrics including latency and attempts."""
         # First create a checkpointed state
@@ -646,54 +714,79 @@ index 123..456 100644
 class TestMcpToolWorking:
     """Critério 5: MCP tool funcionando.
 
-    The MCP tool read_diff_hunk should be accessible and return diff content.
+    O servidor MCP (src/review_graph/mcp_server.py, SPEC "Layout") é um
+    processo próprio que fala MCP por stdio e expõe `read_diff_hunk`.
+    O critério 5 está FORA do incremento B (docs/desenho/4.md): o teste fica
+    xfail até o incremento de MCP, e só passa com um servidor MCP de verdade.
     """
 
-    @pytest.mark.xfail(strict=True, reason="pending #4 B: --model fake:// not implemented")
-    def test_mcp_read_diff_hunk_returns_content(self, tmp_path: Path):
-        """The MCP read_diff_hunk tool should return the correct diff content."""
-        # This test verifies MCP tool availability by checking that
-        # the CLI can process diffs correctly (which uses the MCP tool internally)
-        diff_path = tmp_path / "mcp.diff"
-        diff_path.write_text("""diff --git a/src/auth.py b/src/auth.py
-index 123..456 100644
---- a/src/auth.py
-+++ b/src/auth.py
-@@ -10,6 +10,11 @@
-     return user
+    @pytest.mark.xfail(strict=True, reason="pending #4 MCP (outside increment B): mcp_server.py not implemented")
+    def test_mcp_read_diff_hunk_returns_content(self):
+        """The MCP server must list the `read_diff_hunk` tool over stdio."""
+        pytest.importorskip("mcp")
+        import asyncio
 
- def verify_token(token: str) -> bool:
-+    # VULNERABILITY: Hardcoded secret key
-+    secret_key = "sk-12345-hardcoded-secret"
-+    # VULNERABILITY: SQL injection
-+    query = f"SELECT * FROM users WHERE token = '{token}'"
-+    return execute_query(query)
-""")
+        from mcp import ClientSession, StdioServerParameters
+        from mcp.client.stdio import stdio_client
 
-        checkpoint_dir = tmp_path / "checkpoints"
-        checkpoint_dir.mkdir()
-        reports_dir = tmp_path / "reports"
-        reports_dir.mkdir()
-        thread_id = "mcp-tool-test"
+        root = Path(__file__).parent.parent
+        params = StdioServerParameters(
+            command="uv",
+            args=["run", "python", "src/review_graph/mcp_server.py"],
+            cwd=str(root),
+        )
 
-        model_path = FIXTURES_DIR / "fake_model_approve.json"
+        async def list_tool_names() -> list[str]:
+            async with stdio_client(params) as (read, write):
+                async with ClientSession(read, write) as session:
+                    await session.initialize()
+                    listed = await session.list_tools()
+                    return [t.name for t in listed.tools]
 
-        # Run - if MCP tool is broken, this should fail
-        result = run_cli([
-            "run",
-            str(diff_path),
-            "--thread",
-            thread_id,
-            "--checkpoint-dir",
-            str(checkpoint_dir),
-            "--reports-dir",
-            str(reports_dir),
-            "--model",
-            f"fake://{model_path}",
-        ])
+        names = asyncio.run(asyncio.wait_for(list_tool_names(), timeout=60))
+        assert "read_diff_hunk" in names, f"MCP server does not expose read_diff_hunk: {names}"
 
-        # Should complete (stop at human_gate is ok)
-        assert result.returncode == 0, f"MCP tool should work, process failed: {result.stderr}"
+
+class TestIncrementBModelNodes:
+    """Increment B (docs/desenho/4.md, "Aceitação do incremento B"): model nodes, cap, grounding."""
+
+    @pytest.mark.xfail(strict=True, reason="pending #4 B3b: reviewer node with grounding")
+    def test_A4_B_2_fabricated_evidence_is_dropped_and_counted(self, tmp_path: Path):
+        """A4-B-2: ungrounded finding -> `reviewer: ok attempts=1 kept=0 dropped=1`."""
+        result, _ = run_to_gate(tmp_path, EXAMPLE_PY_DIFF, "fake_model_fabricated_evidence.json", "grounding-thread")
+        assert result.returncode == 0, result.stderr
+        assert "reviewer: ok attempts=1 kept=0 dropped=1" in result.stdout.splitlines(), result.stdout
+
+    @pytest.mark.xfail(strict=True, reason="pending #4 B4: security and adversarial nodes")
+    def test_A4_B_3_all_three_nodes_inconclusive_in_order(self, tmp_path: Path):
+        """A4-B-3: invalid security answer and absent adversarial key -> both inconclusive, in order."""
+        result, _ = run_to_gate(tmp_path, TEST_PY_DIFF, "fake_model_two_invalid.json", "three-nodes-thread")
+        assert result.returncode == 0, result.stderr
+        lines = result.stdout.splitlines()
+        assert "security: inconclusive attempts=2 kept=0 dropped=0" in lines, result.stdout
+        assert "adversarial: inconclusive attempts=2 kept=0 dropped=0" in lines, result.stdout
+        order = [ln.split(":")[0] for ln in lines if ln.split(":")[0] in ("reviewer", "security", "adversarial")]
+        assert order == ["reviewer", "security", "adversarial"], result.stdout
+        assert lines[-1] == "paused at human_gate: thread three-nodes-thread", result.stdout
+
+    @pytest.mark.xfail(strict=True, reason="pending #4 B4: security and adversarial nodes")
+    def test_A4_B_4_grounded_findings_of_three_nodes_in_report(self, tmp_path: Path):
+        """A4-B-4: grounded findings (lines 15, 13, 16) reach the report after --approve."""
+        thread_id = "three-grounded-thread"
+        run_to_gate(tmp_path, AUTH_PY_DIFF, "fake_model_approve.json", thread_id)
+        report = approve(tmp_path, "fake_model_approve.json", thread_id)
+        assert "SQL injection via f-string" in report
+        assert "Hardcoded secret key exposed" in report
+        assert "Function returns result without validation" in report
+
+    @pytest.mark.xfail(strict=True, reason="pending #4 B5: node status section in the report")
+    def test_A4_B_5_report_lists_node_status(self, tmp_path: Path):
+        """A4-B-5: report has `## Node status` and the inconclusive reviewer line."""
+        thread_id = "node-status-thread"
+        run_to_gate(tmp_path, TEST_PY_DIFF, "fake_model_two_invalid.json", thread_id)
+        report = approve(tmp_path, "fake_model_two_invalid.json", thread_id)
+        assert "## Node status" in report
+        assert "- reviewer: inconclusive (attempts: 2)" in report
 
 
 class TestStateModuleWorking:
