@@ -30,17 +30,19 @@ class ReviewState:
     metrics: dict = field(default_factory=dict)  # node -> {attempts, latency_ms, tokens}
     human_decision: Literal["approve", "reject"] | None = None
     report: str | None = None
+    mcp_tool_calls: list = field(default_factory=list)
 
 
 __all__ = ["Finding", "Diff", "keep_grounded", "ReviewState", "create_review_graph", "SqliteSaver", "validate_response"]
 
 
-def create_review_graph(checkpointer=None, model=None) -> StateGraph:
+def create_review_graph(checkpointer=None, model=None, diff_path: str | None = None) -> StateGraph:
     """Create and compile the review graph.
 
     Args:
         checkpointer: Optional SqliteSaver for checkpointing state across runs.
         model: Optional injectable model provider.
+        diff_path: Optional path to diff file for MCP tool access.
     """
     builder = StateGraph(ReviewState)
 
@@ -54,7 +56,7 @@ def create_review_graph(checkpointer=None, model=None) -> StateGraph:
         builder.add_node("adversarial", adversarial_node)
     else:
         def model_node(name: str):
-            provider_node = make_model_node(name, model)
+            provider_node = make_model_node(name, model, diff_path)
 
             def run(state: ReviewState) -> dict:
                 return provider_node(state)

@@ -283,6 +283,37 @@ index 123..456 100644
         assert len(grounded) == 1
         assert grounded[0].evidence == 'print("hello")\n    print("world")'
 
+    def test_keep_grounded_rejects_empty_line_in_multiline_evidence(self):
+        """Empty line in multi-line evidence should be rejected (would match any line via substring)."""
+        # Diff does NOT have a blank line, but evidence has an empty line
+        # The empty line '' would match any line via substring, so this must be rejected
+        diff_content = """diff --git a/src/example.py b/src/example.py
+index 123..456 100644
+--- a/src/example.py
++++ b/src/example.py
+@@ -1,3 +1,5 @@
+ def hello():
++    print("hello")
++    print("world")
+     return "world"
+ """
+        diff = Diff(content=diff_content)
+        findings = [
+            Finding(
+                file="src/example.py",
+                line=2,
+                severity="high",
+                claim="Two print statements with empty line",
+                evidence='print("hello")\n\n    print("world")',  # Empty line in middle - should NOT match
+            ),
+        ]
+
+        from review_graph.state import keep_grounded
+
+        # Should reject because empty line in evidence would match any line via substring
+        # (the diff has no blank line at position 3 - it has 'print("world")' there)
+        assert keep_grounded(findings, diff) == []
+
 
 class TestReviewState:
     """Tests for ReviewState."""

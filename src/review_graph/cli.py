@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import sys
 from pathlib import Path
@@ -49,6 +50,26 @@ def resolve_reports_dir(reports_dir: str | None) -> str:
     return str(reports_path)
 
 
+def write_telemetry(reports_path: str, thread_id: str, telemetry: dict) -> None:
+    """Write a telemetry event to the JSONL file for the thread."""
+    reports_path_obj = Path(reports_path)
+    reports_path_obj.mkdir(parents=True, exist_ok=True)
+    telemetry_file = reports_path_obj / f"{thread_id}.jsonl"
+    with telemetry_file.open("a", encoding="utf-8") as f:
+        f.write(json.dumps(telemetry) + "\n")
+
+
+def redact_model_spec(model_spec: str | None) -> str | None:
+    """Redact sensitive information from model specification for telemetry."""
+    if not model_spec:
+        return None
+    # Remove any API keys, tokens, or secrets from the model spec
+    if "://" in model_spec:
+        scheme, rest = model_spec.split("://", 1)
+        return f"{scheme}://{rest}"
+    return model_spec
+
+
 def run_command(
     diff_path: str | None = None,
     thread_id: str | None = None,
@@ -78,7 +99,7 @@ def run_command(
 
     # Create graph with checkpointer
     with SqliteSaver.from_conn_string(checkpoint_path) as saver:
-        graph = create_review_graph(checkpointer=saver, model=model)
+        graph = create_review_graph(checkpointer=saver, model=model, diff_path=diff_path)
 
         # Determine if this is a resume
         if human_decision is not None:
@@ -98,6 +119,25 @@ def run_command(
             init_state = ReviewState(diff=diff, thread_id=thread_id)
 
             result = graph.invoke(init_state, config={"configurable": {"thread_id": thread_id}})
+
+            # Write telemetry for each model node that ran
+            if result:
+                model_spec = redact_model_spec(getattr(model, "spec", None) if model else None)
+                for node_name in ("reviewer", "security", "adversarial"):
+                    if node_name in result.get("metrics", {}):
+                        metrics = result["metrics"][node_name]
+                        telemetry = {
+                            "thread_id": thread_id,
+                            "node": node_name,
+                            "model": model_spec,
+                            "attempts": metrics.get("attempts", 0),
+                            "latency_ms": metrics.get("latency_ms", 0),
+                            "tokens": metrics.get("tokens"),
+                            "result": result.get("decisions", {}).get(node_name, "inconclusive"),
+                        }
+                        if "mcp_tool_calls" in result:
+                            telemetry["mcp_tool_calls"] = result["mcp_tool_calls"]
+                        write_telemetry(reports_path, thread_id, telemetry)
 
     # If this is an approve and we have a report, write it to file
     if human_decision == "approve" and result and result.get("report"):
@@ -148,6 +188,12 @@ def main() -> int:
     resume_parser.add_argument("--checkpoint-dir", help="Override checkpoint directory")
     resume_parser.add_argument("--reports-dir", help="Override reports directory")
     resume_parser.add_argument("--model", help="Model provider specification")
+
+    # Stats command
+    stats_parser = subparsers.add_parser("stats", help="Show per-node latency and attempts")
+    stats_parser.add_argument("thread", help="Thread ID")
+    stats_parser.add_argument("--checkpoint-dir", help="Override checkpoint directory")
+    stats_parser.add_argument("--reports-dir", help="Override reports directory")
 
     args = parser.parse_args()
 
@@ -206,6 +252,42 @@ def main() -> int:
             return 0
 
         except ValueError as exc:
+            sys.stderr.write(f"review: {exc}\n")
+            return 1
+
+    elif args.command == "stats":
+        try:
+            reports_path = resolve_reports_dir(args.reports_dir)
+            telemetry_file = Path(reports_path) / f"{args.thread}.jsonl"
+            if not telemetry_file.exists():
+                sys.stderr.write(f"review: no stats for thread {args.thread}\n")
+                return 1
+
+            events = []
+            with telemetry_file.open("r", encoding="utf-8") as f:
+                for line in f:
+                    line = line.strip()
+                    if line:
+                        events.append(json.loads(line))
+
+            if not events:
+                sys.stderr.write(f"review: no stats for thread {args.thread}\n")
+                return 1
+
+            # Print table header
+            sys.stdout.write("node\tattempts\tlatency_ms\ttokens\tresult\n")
+            for event in events:
+                node = event.get("node", "")
+                attempts = event.get("attempts", 0)
+                latency_ms = event.get("latency_ms", 0)
+                tokens = event.get("tokens")
+                tokens_str = str(tokens) if tokens is not None else ""
+                result = event.get("result", "")
+                sys.stdout.write(f"{node}\t{attempts}\t{latency_ms}\t{tokens_str}\t{result}\n")
+
+            return 0
+
+        except (json.JSONDecodeError, OSError) as exc:
             sys.stderr.write(f"review: {exc}\n")
             return 1
 

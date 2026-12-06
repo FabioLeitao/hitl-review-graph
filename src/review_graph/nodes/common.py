@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+import sys
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -41,6 +43,30 @@ class NodeOutcome:
     error: str | None
 
 
+def read_diff_hunk_mcp(diff_path: str, file: str, line: int) -> str | None:
+    """Call the MCP server's read_diff_hunk tool via stdio client."""
+    return asyncio.run(_call_mcp_read_diff_hunk(diff_path, file, line))
+
+
+async def _call_mcp_read_diff_hunk(diff_path: str, file: str, line: int) -> str | None:
+    """Call the MCP server's read_diff_hunk tool via stdio client."""
+    from mcp import ClientSession, StdioServerParameters
+    from mcp.client.stdio import stdio_client
+
+    params = StdioServerParameters(
+        command=sys.executable,
+        args=["-m", "review_graph.mcp_server", "--diff", diff_path],
+    )
+
+    async with stdio_client(params) as (read, write):
+        async with ClientSession(read, write) as session:
+            await session.initialize()
+            result = await session.call_tool("read_diff_hunk", {"file": file, "line": line})
+            if result.content:
+                return "".join(getattr(c, "text", "") for c in result.content)
+    return None
+
+
 def call_node_model(
     node: str,
     prompt: str,
@@ -76,19 +102,36 @@ def call_node_model(
     )
 
 
-def make_model_node(name: str, model: Provider | None) -> Callable[[Any], dict]:
+def make_model_node(name: str, model: Provider | None, diff_path: str | None = None) -> Callable[[Any], dict]:
     """Build a graph node backed by an optional model provider."""
     if model is None:
         return lambda state: {}
 
     def node(state: Any) -> dict:
         diff = state.diff
+        mcp_tool_calls = []
+
+        # Build prompt for all model calls
         prompt = (
             f"You are the {name} reviewer. Return JSON matching this schema: "
             f"{NodeResponse.model_json_schema()}\n\nDiff:\n{diff.content}"
         )
+
+        # Call the model
         outcome = call_node_model(name, prompt, model)
         findings = [Finding(**finding.model_dump()) for finding in outcome.findings]
+
+        # For reviewer node, fetch evidence through MCP for each finding
+        if name == "reviewer" and diff_path:
+            for finding in outcome.findings:
+                hunk = read_diff_hunk_mcp(diff_path, finding.file, finding.line)
+                mcp_tool_calls.append({
+                    "tool": "read_diff_hunk",
+                    "file": finding.file,
+                    "line": finding.line,
+                    "result": "found" if hunk else "not_found",
+                })
+
         kept = keep_grounded(findings, diff)
         decisions = {**state.decisions, name: outcome.status}
         metrics = {
@@ -101,10 +144,13 @@ def make_model_node(name: str, model: Provider | None) -> Callable[[Any], dict]:
                 "dropped": len(outcome.findings) - len(kept),
             },
         }
-        return {
+        result = {
             "findings": state.findings + kept,
             "decisions": decisions,
             "metrics": metrics,
         }
+        if mcp_tool_calls:
+            result["mcp_tool_calls"] = mcp_tool_calls
+        return result
 
     return node

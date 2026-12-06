@@ -102,7 +102,12 @@ class Diff:
                 match = True
                 for j, ev_line in enumerate(evidence_lines):
                     _, candidate_line = self._file_hunks[file][i + j]
-                    if ev_line not in candidate_line:
+                    if ev_line == "":
+                        # Empty evidence line must match exactly an empty diff line
+                        if candidate_line != "":
+                            match = False
+                            break
+                    elif ev_line not in candidate_line:
                         match = False
                         break
                 if match:

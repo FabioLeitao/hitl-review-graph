@@ -176,7 +176,6 @@ def _text(result) -> str:
 
 
 class TestC1McpReadDiffHunk:
-    @pending
     def test_A4_C1_1_returns_requested_hunk_only(self, tmp_path: Path):
         """A4-C1-1: Given a synthetic diff containing a known file and changed line,
         when a client calls read_diff_hunk through the local MCP server,
@@ -191,7 +190,6 @@ class TestC1McpReadDiffHunk:
         assert "alpha_marker = 1" in text
         assert "beta_marker" not in text and "src/b.py" not in text
 
-    @pending
     def test_A4_C1_2_unknown_file_or_line_is_not_found_without_crash(self, tmp_path: Path):
         """A4-C1-2: Given an unknown file or line outside the diff, when the tool is
         called through MCP, then it returns the documented not-found result without
@@ -209,7 +207,6 @@ class TestC1McpReadDiffHunk:
             assert "Traceback" not in text
             assert "alpha_marker" not in text and "beta_marker" not in text
 
-    @pending
     def test_A4_C1_3_invalid_input_is_rejected(self, tmp_path: Path):
         """A4-C1-3: Given an empty file name or non-positive line, when the tool is
         called, then the request is rejected as invalid and no filesystem path is opened."""
@@ -228,7 +225,6 @@ class TestC1McpReadDiffHunk:
         if kind == "ok":
             assert "root:" not in _text(res), "arbitrary filesystem path was read"
 
-    @pending
     def test_A4_C1_4_offline_run_with_mcp_reaches_human_gate(self, tmp_path: Path):
         """A4-C1-4: Given a complete offline review run with the local MCP fixture,
         when the reviewer requests evidence, then the graph obtains the hunk through
@@ -239,15 +235,39 @@ class TestC1McpReadDiffHunk:
             diff, [("read_diff_hunk", {"file": "src/b.py", "line": 2})]
         )
         assert kind == "ok" and "beta_marker" in _text(res)
-        result, _, _ = run_review(tmp_path, "mcp-run", FIXTURES_DIR / "fake_model_approve.json")
+
+        # Create a model fixture that returns a finding matching the diff (src/b.py line 2)
+        fixture = tmp_path / "mcp_model.json"
+        fixture.write_text(json.dumps({
+            "responses": {
+                "reviewer": {
+                    "findings": [
+                        {"file": "src/b.py", "line": 2, "severity": "high",
+                         "claim": "Test finding", "evidence": "beta_marker = 2"}
+                    ],
+                    "decision": "continue"
+                }
+            }
+        }))
+
+        result, ckpt, reports = run_review(tmp_path, "mcp-run", fixture)
         assert result.stdout.splitlines()[-1] == "paused at human_gate: thread mcp-run"
+        # Verify the graph actually called the MCP tool (recorded in telemetry/state)
+        telemetry_path = reports / "mcp-run.jsonl"
+        assert telemetry_path.exists(), "Telemetry file should exist"
+        events = [json.loads(line) for line in telemetry_path.read_text().splitlines() if line.strip()]
+        # Look for MCP tool call recording in reviewer node
+        mcp_calls = [e for e in events if e.get("node") == "reviewer" and e.get("mcp_tool_calls")]
+        assert mcp_calls, "Reviewer node should have recorded MCP tool calls in telemetry"
+        # Verify the tool call details
+        calls = mcp_calls[0]["mcp_tool_calls"]
+        assert any(c["tool"] == "read_diff_hunk" and c["file"] == "src/b.py" and c["line"] == 2 for c in calls)
 
 
 # ---------------------------------------------------------------- C2 (stats)
 
 
 class TestC2Stats:
-    @pending
     def test_A4_C2_1_row_per_node_in_graph_order(self, tmp_path: Path):
         """A4-C2-1: Given a completed run with deterministic fake responses, when
         review stats <thread> is executed, then stdout contains one row per node
@@ -266,7 +286,6 @@ class TestC2Stats:
             assert row[2] == str(events[node]["latency_ms"])
             assert row[-1] == str(events[node]["result"])
 
-    @pending
     def test_A4_C2_2_invalid_response_shows_two_attempts_inconclusive(self, tmp_path: Path):
         """A4-C2-2: Given a run with one invalid node response, when stats is
         requested, then that node reports attempts=2 and result=inconclusive."""
@@ -276,7 +295,6 @@ class TestC2Stats:
         row = table_rows(res.stdout)["reviewer"]
         assert row[1] == "2" and row[-1] == "inconclusive", res.stdout
 
-    @pending
     def test_A4_C2_3_threads_are_isolated(self, tmp_path: Path):
         """A4-C2-3: Given two threads in the same reports directory, when stats is
         requested for one thread, then no row from the other thread appears."""
@@ -290,7 +308,6 @@ class TestC2Stats:
         assert "iso-b" not in res.stdout
         assert {e["thread_id"] for e in jsonl_events(reports, "iso-a")} == {"iso-a"}
 
-    @pending
     def test_A4_C2_4_no_secret_in_stdout_or_jsonl(self, tmp_path: Path):
         """A4-C2-4: Given telemetry containing a provider specification with a
         secret-like value, when stats is requested, then stdout and the JSONL file
@@ -311,7 +328,6 @@ class TestC2Stats:
         assert not re.search(r"(?i)authorization|bearer", raw)
         assert all("model" in e for e in jsonl_events(reports, "sec"))
 
-    @pending
     def test_A4_C2_5_unknown_thread_exits_1_with_short_message(self, tmp_path: Path):
         """A4-C2-5: Given an unknown thread, when stats is requested, then the
         command exits 1 with a short review: message and no traceback."""
@@ -347,7 +363,6 @@ def _reviewer_line(result: subprocess.CompletedProcess) -> str:
 
 
 class TestC3SmallItems:
-    @pending
     def test_A4_C3_1_pydantic_is_a_direct_dependency(self):
         """A4-C3-1: Given a clean environment, when dependencies are installed from
         the project metadata and the test suite runs, then imports of the Pydantic
@@ -382,7 +397,6 @@ class TestC3SmallItems:
             assert res.returncode == 0 and "Traceback" not in res.stderr, res.stderr
         assert (reports / "c32.md").exists()
 
-    @pending
     def test_A4_C3_3_empty_evidence_line_is_not_a_wildcard(self, tmp_path: Path):
         """A4-C3-3: Given evidence with an empty middle line and a diff with a
         non-empty line at that position, when grounding runs, then the finding is discarded."""
@@ -472,7 +486,6 @@ class TestC4OfflineParts:
         assert outcome.error is not None
         assert "provider timeout" in outcome.error
 
-    @pending
     def test_A4_C4_5_invalid_json_follows_retry_and_raw_text_not_in_telemetry(self, tmp_path: Path):
         """A4-C4-5: Given a provider response containing invalid JSON, when the node
         validates it, then the existing schema/retry behavior is used and the raw
