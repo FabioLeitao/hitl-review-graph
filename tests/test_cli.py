@@ -66,7 +66,7 @@ index 123..456 100644
             run_command(
                 diff_path=str(diff_path),
                 thread_id=thread_id,
-                checkpoint_dir=checkpoint_dir,
+                checkpoint_dir=str(checkpoint_dir),
             )
 
             # Check that checkpoint database was created
@@ -98,13 +98,13 @@ index 123..456 100644
             run_command(
                 diff_path=str(diff_path),
                 thread_id=thread_id,
-                checkpoint_dir=checkpoint_dir,
+                checkpoint_dir=str(checkpoint_dir),
             )
 
             # Now resume with approval
             result = run_command(
                 thread_id=thread_id,
-                checkpoint_dir=checkpoint_dir,
+                checkpoint_dir=str(checkpoint_dir),
                 human_decision="approve",
             )
 
@@ -135,13 +135,13 @@ index 123..456 100644
             run_command(
                 diff_path=str(diff_path),
                 thread_id=thread_id,
-                checkpoint_dir=checkpoint_dir,
+                checkpoint_dir=str(checkpoint_dir),
             )
 
             # Resume with rejection
             result = run_command(
                 thread_id=thread_id,
-                checkpoint_dir=checkpoint_dir,
+                checkpoint_dir=str(checkpoint_dir),
                 human_decision="reject",
             )
 
@@ -168,13 +168,13 @@ index 123..456 100644
             run_command(
                 diff_path=str(diff_path),
                 thread_id=thread_id,
-                checkpoint_dir=checkpoint_dir,
+                checkpoint_dir=str(checkpoint_dir),
             )
 
             # Resume with approve
             run_command(
                 thread_id=thread_id,
-                checkpoint_dir=checkpoint_dir,
+                checkpoint_dir=str(checkpoint_dir),
                 human_decision="approve",
             )
 
@@ -214,7 +214,7 @@ index 123..456 100644
             result1 = run_command(
                 diff_path=str(diff_path),
                 thread_id=thread_id,
-                checkpoint_dir=checkpoint_dir,
+                checkpoint_dir=str(checkpoint_dir),
             )
             assert result1 is not None
             # Should be waiting for human decision
@@ -223,7 +223,7 @@ index 123..456 100644
             # Step 2: Resume with approval
             result2 = run_command(
                 thread_id=thread_id,
-                checkpoint_dir=checkpoint_dir,
+                checkpoint_dir=str(checkpoint_dir),
                 human_decision="approve",
             )
 
@@ -256,13 +256,13 @@ index 123..456 100644
             run_command(
                 diff_path=str(diff_path),
                 thread_id=thread_id,
-                checkpoint_dir=checkpoint_dir,
+                checkpoint_dir=str(checkpoint_dir),
             )
 
             # Resume with approval
             result = run_command(
                 thread_id=thread_id,
-                checkpoint_dir=checkpoint_dir,
+                checkpoint_dir=str(checkpoint_dir),
                 human_decision="approve",
             )
 
@@ -445,6 +445,34 @@ def hello():
             cwd=Path(__file__).parent.parent,
         )
         assert result.returncode == 1, f"Expected exit 1, got {result.returncode}"
+        assert "review:" in result.stderr.lower()
+
+    def test_exit_1_on_resume_with_both_decisions(self, tmp_path: Path):
+        """Exit code 1 when resume receives both decisions."""
+        result = subprocess.run(
+            ["uv", "run", "python", "src/review_graph/cli.py",
+             "resume", "some-thread-id", "--approve", "--reject",
+             "--checkpoint-dir", str(tmp_path / "checkpoints")],
+            capture_output=True,
+            text=True,
+            cwd=Path(__file__).parent.parent,
+        )
+        assert result.returncode == 1
+        assert "review:" in result.stderr.lower()
+
+    def test_exit_1_on_resume_with_unknown_thread(self, tmp_path: Path):
+        """Unknown threads produce a concise validation error."""
+        result = subprocess.run(
+            ["uv", "run", "python", "src/review_graph/cli.py",
+             "resume", "unknown-thread", "--approve",
+             "--checkpoint-dir", str(tmp_path / "checkpoints")],
+            capture_output=True,
+            text=True,
+            cwd=Path(__file__).parent.parent,
+        )
+        assert result.returncode == 1
+        assert "review:" in result.stderr.lower()
+        assert "traceback" not in result.stderr.lower()
 
     def test_no_traceback_on_validation_error(self, tmp_path: Path):
         """Validation errors should have short message, no traceback."""

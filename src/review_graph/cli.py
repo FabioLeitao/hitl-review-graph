@@ -117,8 +117,8 @@ def load_checkpoint(thread_id: str, checkpoint_dir: str) -> dict | None:
 
     with SqliteSaver.from_conn_string(str(db_path)) as saver:
         checkpoint = saver.get_tuple({"configurable": {"thread_id": thread_id}})
-        if checkpoint and checkpoint.state:
-            return checkpoint.state
+        if checkpoint:
+            return checkpoint.checkpoint
     return None
 
 
@@ -163,15 +163,23 @@ def main() -> int:
                 pass
             return 0
 
-        except ValueError:
+        except ValueError as exc:
+            sys.stderr.write(f"review: {exc}\n")
             return 1
 
     elif args.command == "resume":
+        if args.approve and args.reject:
+            sys.stderr.write("review: choose either --approve or --reject\n")
+            return 1
         if not args.approve and not args.reject:
+            sys.stderr.write("review: resume requires --approve or --reject\n")
             return 1
 
         decision = "approve" if args.approve else "reject"
         try:
+            if load_checkpoint(args.thread, args.checkpoint_dir) is None:
+                sys.stderr.write(f"review: unknown thread: {args.thread}\n")
+                return 1
             result = run_command(
                 thread_id=args.thread,
                 checkpoint_dir=args.checkpoint_dir,
@@ -179,13 +187,10 @@ def main() -> int:
                 human_decision=decision,
             )
 
-            if result and result.get("report"):
-                resolve_reports_dir(args.reports_dir)
-            else:
-                pass
             return 0
 
-        except ValueError:
+        except ValueError as exc:
+            sys.stderr.write(f"review: {exc}\n")
             return 1
 
     return 0
