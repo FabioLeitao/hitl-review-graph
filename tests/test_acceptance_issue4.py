@@ -142,7 +142,6 @@ class TestPauseAtHumanGateAndExitZero:
     indicating it is waiting for human input.
     """
 
-    @pytest.mark.xfail(strict=True, reason="pending #4 B2: --model flag in the CLI")
     def test_run_stops_at_human_gate_exit_zero(self, tmp_path: Path):
         """Running review should stop at human_gate and exit 0."""
         # Create a diff file
@@ -190,7 +189,6 @@ index 123..456 100644
         checkpoint_db = checkpoint_dir / "checkpoints.db"
         assert checkpoint_db.exists(), "Checkpoint database should be created"
 
-    @pytest.mark.xfail(strict=True, reason="pending #4 B2: --model flag in the CLI")
     def test_process_exits_cleanly_at_human_gate(self, tmp_path: Path):
         """Process should exit cleanly (no traceback) at human_gate."""
         diff_path = tmp_path / "test.diff"
@@ -238,7 +236,6 @@ class TestResumeInAnotherProcess:
     The state should be checkpointed and resumable in a different process.
     """
 
-    @pytest.mark.xfail(strict=True, reason="pending #4 B2: --model flag in the CLI")
     def test_resume_from_checkpoint_approve(self, tmp_path: Path):
         """Resume from checkpoint with --approve should generate report."""
         # First phase: run to human_gate
@@ -301,7 +298,6 @@ index 123..456 100644
         report_content = report_file.read_text()
         assert len(report_content) > 0, "Report should not be empty"
 
-    @pytest.mark.xfail(strict=True, reason="pending #4 B2: --model flag in the CLI")
     def test_resume_in_new_process_reject(self, tmp_path: Path):
         """Resume in new process with --reject should not generate report."""
         diff_path = tmp_path / "resume-reject.diff"
@@ -362,7 +358,6 @@ index 123..456 100644
 class TestApproveWritesReportRejectWritesNone:
     """Critério 3 e 4: --approve escreve relatório, --reject escreve nenhum relatório."""
 
-    @pytest.mark.xfail(strict=True, reason="pending #4 B2: --model flag in the CLI")
     def test_approve_generates_report_file(self, tmp_path: Path):
         """Approved review should create a .md report file."""
         diff_path = tmp_path / "approve.diff"
@@ -417,7 +412,6 @@ index 123..456 100644
         report_file = reports_dir / f"{thread_id}.md"
         assert report_file.exists(), "Report file should exist after approval"
 
-    @pytest.mark.xfail(strict=True, reason="pending #4 B2: --model flag in the CLI")
     def test_reject_no_report_file(self, tmp_path: Path):
         """Rejected review should NOT create any report file."""
         diff_path = tmp_path / "reject.diff"
@@ -483,7 +477,6 @@ class TestFabricatedEvidenceAbsent:
     then verify fabricated evidence doesn't appear.
     """
 
-    @pytest.mark.xfail(strict=True, reason="pending #4 B2: --model flag in the CLI")
     def test_fabricated_evidence_not_in_report(self, tmp_path: Path):
         """Findings with fake evidence should not appear in the report."""
         # Diff with specific content
@@ -545,7 +538,6 @@ index 123..456 100644
         assert "invented" not in report_content.lower(), "Invented evidence should not appear in report"
         assert "nonexistent" not in report_content.lower(), "Nonexistent findings should not appear in report"
 
-    @pytest.mark.xfail(strict=True, reason="pending #4 B2: --model flag in the CLI")
     def test_multiline_evidence_with_empty_line_does_not_match(self, tmp_path: Path):
         """Multi-line evidence with empty line that doesn't exist in diff should not match."""
         # First test a positive case: grounded multi-line finding should appear

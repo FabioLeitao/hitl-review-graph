@@ -11,6 +11,7 @@ from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.types import Command
 
 from review_graph.graph import create_review_graph
+from review_graph.model import Provider, load_provider
 from review_graph.state import Diff, ReviewState
 
 # Default paths
@@ -54,6 +55,7 @@ def run_command(
     checkpoint_dir: str | None = None,
     reports_dir: str | None = None,
     human_decision: str | None = None,
+    model: Provider | None = None,
 ) -> dict | None:
     """Execute the review command.
 
@@ -76,7 +78,7 @@ def run_command(
 
     # Create graph with checkpointer
     with SqliteSaver.from_conn_string(checkpoint_path) as saver:
-        graph = create_review_graph(checkpointer=saver)
+        graph = create_review_graph(checkpointer=saver, model=model)
 
         # Determine if this is a resume
         if human_decision is not None:
@@ -136,6 +138,7 @@ def main() -> int:
     run_parser.add_argument("--thread", required=True, help="Thread ID")
     run_parser.add_argument("--checkpoint-dir", help="Override checkpoint directory")
     run_parser.add_argument("--reports-dir", help="Override reports directory")
+    run_parser.add_argument("--model", help="Model provider specification")
 
     # Resume command
     resume_parser = subparsers.add_parser("resume", help="Resume review")
@@ -144,23 +147,26 @@ def main() -> int:
     resume_parser.add_argument("--reject", action="store_true", help="Reject the review")
     resume_parser.add_argument("--checkpoint-dir", help="Override checkpoint directory")
     resume_parser.add_argument("--reports-dir", help="Override reports directory")
+    resume_parser.add_argument("--model", help="Model provider specification")
 
     args = parser.parse_args()
 
     if args.command == "run":
         try:
+            model = load_provider(args.model) if args.model else None
             result = run_command(
                 diff_path=args.diff,
                 thread_id=args.thread,
                 checkpoint_dir=args.checkpoint_dir,
                 reports_dir=args.reports_dir,
+                model=model,
             )
 
             if result is None:
+                sys.stdout.write(f"paused at human_gate: thread {args.thread}\n")
                 return 0
 
-            if result.get("report"):
-                pass
+            sys.stdout.write(f"paused at human_gate: thread {args.thread}\n")
             return 0
 
         except ValueError as exc:
@@ -177,6 +183,7 @@ def main() -> int:
 
         decision = "approve" if args.approve else "reject"
         try:
+            model = load_provider(args.model) if args.model else None
             if load_checkpoint(args.thread, args.checkpoint_dir) is None:
                 sys.stderr.write(f"review: unknown thread: {args.thread}\n")
                 return 1
@@ -185,6 +192,7 @@ def main() -> int:
                 checkpoint_dir=args.checkpoint_dir,
                 reports_dir=args.reports_dir,
                 human_decision=decision,
+                model=model,
             )
 
             return 0

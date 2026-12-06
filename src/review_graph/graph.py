@@ -35,11 +35,12 @@ class ReviewState:
 __all__ = ["Finding", "Diff", "keep_grounded", "ReviewState", "create_review_graph", "SqliteSaver", "validate_response"]
 
 
-def create_review_graph(checkpointer=None) -> StateGraph:
+def create_review_graph(checkpointer=None, model=None) -> StateGraph:
     """Create and compile the review graph.
 
     Args:
         checkpointer: Optional SqliteSaver for checkpointing state across runs.
+        model: Optional injectable model provider.
     """
     builder = StateGraph(ReviewState)
 

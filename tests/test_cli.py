@@ -1,5 +1,6 @@
 """Tests for the CLI commands: review run and review resume."""
 
+import json
 import subprocess
 import tempfile
 from pathlib import Path
@@ -287,6 +288,48 @@ class TestCliContract:
         assert "scripts" in config["project"]
         assert "review" in config["project"]["scripts"]
         assert config["project"]["scripts"]["review"] == "review_graph.cli:main"
+
+    def test_D4_B2_1_model_is_optional(self, tmp_path: Path):
+        """The CLI service keeps the current behavior without a model."""
+        from review_graph.cli import run_command
+
+        diff_path = tmp_path / "test.diff"
+        diff_path.write_text("diff --git a/a.py b/a.py\n")
+        result = run_command(
+            diff_path=str(diff_path),
+            thread_id="b2-optional",
+            checkpoint_dir=str(tmp_path / "checkpoints"),
+            model=None,
+        )
+
+        assert result is None or result.get("human_decision") is None
+
+    def test_D4_B2_2_rejects_missing_fake_model(self, tmp_path: Path):
+        result = subprocess.run(
+            ["uv", "run", "review", "run", str(tmp_path / "test.diff"),
+             "--thread", "b2-invalid", "--model", f"fake://{tmp_path / 'missing.json'}"],
+            capture_output=True, text=True, cwd=Path(__file__).parent.parent,
+        )
+
+        assert result.returncode == 1
+        assert "review:" in result.stderr
+        assert "Traceback" not in result.stderr
+
+    def test_D4_B2_3_valid_fake_model_pauses_at_human_gate(self, tmp_path: Path):
+        diff_path = tmp_path / "test.diff"
+        diff_path.write_text("diff --git a/a.py b/a.py\n")
+        model_path = tmp_path / "model.json"
+        model_path.write_text(json.dumps({"responses": {}}))
+
+        result = subprocess.run(
+            ["uv", "run", "review", "run", str(diff_path),
+             "--thread", "b2-valid", "--model", f"fake://{model_path}",
+             "--checkpoint-dir", str(tmp_path / "checkpoints")],
+            capture_output=True, text=True, cwd=Path(__file__).parent.parent,
+        )
+
+        assert result.returncode == 0
+        assert result.stdout == "paused at human_gate: thread b2-valid\n"
 
     def test_checkpoint_dir_flag_override(self):
         """--checkpoint-dir overrides HITL_CHECKPOINT_DIR and defaults."""
