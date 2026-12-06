@@ -47,6 +47,12 @@ dev-dependencies = [
     "ruff>=0.5.0",
 ]
 
+[tool.pyright]
+venvPath = "."
+venv = ".venv"
+pythonVersion = "3.12"
+include = ["src", "tests"]
+
 [tool.ruff]
 line-length = 100
 target-version = "py312"
