@@ -28,11 +28,31 @@ def get_reports_dir() -> Path:
     return Path(os.environ.get("HITL_REPORTS_DIR", DEFAULT_REPORTS_DIR))
 
 
+def resolve_checkpoint_db(checkpoint_dir: str | None) -> str:
+    """Resolve checkpoint directory to SQLite database file path."""
+    if checkpoint_dir is not None:
+        db_dir = Path(checkpoint_dir)
+    else:
+        db_dir = get_checkpoint_dir()
+    db_dir.mkdir(parents=True, exist_ok=True)
+    return str(db_dir / "checkpoints.db")
+
+
+def resolve_reports_dir(reports_dir: str | None) -> str:
+    """Resolve reports directory path."""
+    if reports_dir is not None:
+        reports_path = Path(reports_dir)
+    else:
+        reports_path = get_reports_dir()
+    reports_path.mkdir(parents=True, exist_ok=True)
+    return str(reports_path)
+
+
 def run_command(
     diff_path: str | None = None,
     thread_id: str | None = None,
-    checkpoint_path: str | None = None,
-    reports_path: str | None = None,
+    checkpoint_dir: str | None = None,
+    reports_dir: str | None = None,
     human_decision: str | None = None,
 ) -> dict | None:
     """Execute the review command.
@@ -40,8 +60,8 @@ def run_command(
     Args:
         diff_path: Path to the diff file (required for first run).
         thread_id: Thread ID for checkpointing.
-        checkpoint_path: Path to SQLite checkpoint database.
-        reports_path: Path to directory for report files.
+        checkpoint_dir: Path to checkpoint directory (not file).
+        reports_dir: Path to directory for report files.
         human_decision: "approve" or "reject" to resume from human_gate.
 
     Returns:
@@ -51,13 +71,8 @@ def run_command(
         raise ValueError("thread_id is required")
 
     # Initialize paths
-    if checkpoint_path is None:
-        checkpoint_path = str(get_checkpoint_dir() / "checkpoints.db")
-        get_checkpoint_dir().mkdir(parents=True, exist_ok=True)
-
-    if reports_path is None:
-        reports_path = str(get_reports_dir())
-        get_reports_dir().mkdir(parents=True, exist_ok=True)
+    checkpoint_path = resolve_checkpoint_db(checkpoint_dir)
+    reports_path = resolve_reports_dir(reports_dir)
 
     # Create graph with checkpointer
     with SqliteSaver.from_conn_string(checkpoint_path) as saver:
@@ -72,7 +87,11 @@ def run_command(
             if not diff_path:
                 raise ValueError("diff_path is required for initial run")
 
-            diff_content = Path(diff_path).read_text()
+            try:
+                diff_content = Path(diff_path).read_text()
+            except FileNotFoundError:
+                raise ValueError(f"diff file not found: {diff_path}") from None
+
             diff = Diff(content=diff_content)
             init_state = ReviewState(diff=diff, thread_id=thread_id)
 
@@ -86,12 +105,13 @@ def run_command(
     return result
 
 
-def load_checkpoint(thread_id: str, checkpoint_path: str) -> dict | None:
+def load_checkpoint(thread_id: str, checkpoint_dir: str) -> dict | None:
     """Load checkpoint state for a thread.
 
     Returns the state dict or None if not found.
     """
-    db_path = Path(checkpoint_path) / "checkpoints.db"
+    checkpoint_path = resolve_checkpoint_db(checkpoint_dir)
+    db_path = Path(checkpoint_path)
     if not db_path.exists():
         return None
 
@@ -114,35 +134,59 @@ def main() -> int:
     run_parser = subparsers.add_parser("run", help="Run review")
     run_parser.add_argument("diff", help="Path to diff file")
     run_parser.add_argument("--thread", required=True, help="Thread ID")
+    run_parser.add_argument("--checkpoint-dir", help="Override checkpoint directory")
+    run_parser.add_argument("--reports-dir", help="Override reports directory")
 
     # Resume command
     resume_parser = subparsers.add_parser("resume", help="Resume review")
     resume_parser.add_argument("thread", help="Thread ID")
     resume_parser.add_argument("--approve", action="store_true", help="Approve the review")
     resume_parser.add_argument("--reject", action="store_true", help="Reject the review")
+    resume_parser.add_argument("--checkpoint-dir", help="Override checkpoint directory")
+    resume_parser.add_argument("--reports-dir", help="Override reports directory")
 
     args = parser.parse_args()
 
     if args.command == "run":
-        result = run_command(diff_path=args.diff, thread_id=args.thread)
+        try:
+            result = run_command(
+                diff_path=args.diff,
+                thread_id=args.thread,
+                checkpoint_dir=args.checkpoint_dir,
+                reports_dir=args.reports_dir,
+            )
 
-        if result is None:
+            if result is None:
+                return 0
+
+            if result.get("report"):
+                pass
             return 0
 
-        if result.get("report"):
-            pass
+        except ValueError:
+            return 1
 
     elif args.command == "resume":
         if not args.approve and not args.reject:
             return 1
 
         decision = "approve" if args.approve else "reject"
-        result = run_command(thread_id=args.thread, human_decision=decision)
+        try:
+            result = run_command(
+                thread_id=args.thread,
+                checkpoint_dir=args.checkpoint_dir,
+                reports_dir=args.reports_dir,
+                human_decision=decision,
+            )
 
-        if result and result.get("report"):
-            get_reports_dir()
-        else:
-            pass
+            if result and result.get("report"):
+                resolve_reports_dir(args.reports_dir)
+            else:
+                pass
+            return 0
+
+        except ValueError:
+            return 1
 
     return 0
 

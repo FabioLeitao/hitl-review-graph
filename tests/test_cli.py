@@ -1,5 +1,6 @@
 """Tests for the CLI commands: review run and review resume."""
 
+import subprocess
 import tempfile
 from pathlib import Path
 
@@ -12,8 +13,8 @@ class TestCliRun:
         from review_graph.cli import run_command
 
         with tempfile.TemporaryDirectory() as tmpdir:
-            db_path = Path(tmpdir) / "checkpoints.db"
-            checkpoint_path = db_path
+            checkpoint_dir = Path(tmpdir) / "checkpoints"
+            checkpoint_dir = checkpoint_dir
 
             # Create a diff file
             diff_path = Path(tmpdir) / "test.diff"
@@ -37,7 +38,7 @@ index 123..456 100644
             result = run_command(
                 diff_path=str(diff_path),
                 thread_id=thread_id,
-                checkpoint_path=str(checkpoint_path),
+                checkpoint_dir=str(checkpoint_dir),
             )
 
             # Should exit at human_gate (return None or indicate waiting)
@@ -48,8 +49,7 @@ index 123..456 100644
         from review_graph.cli import run_command
 
         with tempfile.TemporaryDirectory() as tmpdir:
-            db_path = Path(tmpdir) / "checkpoints.db"
-            checkpoint_path = str(db_path)
+            checkpoint_dir = Path(tmpdir) / "checkpoints"
 
             diff_path = Path(tmpdir) / "test.diff"
             diff_path.write_text("""diff --git a/src/test.py b/src/test.py
@@ -66,11 +66,11 @@ index 123..456 100644
             run_command(
                 diff_path=str(diff_path),
                 thread_id=thread_id,
-                checkpoint_path=checkpoint_path,
+                checkpoint_dir=checkpoint_dir,
             )
 
             # Check that checkpoint database was created
-            assert db_path.exists()
+            assert (checkpoint_dir / "checkpoints.db").exists()
 
 
 class TestCliResume:
@@ -81,8 +81,7 @@ class TestCliResume:
         from review_graph.cli import run_command
 
         with tempfile.TemporaryDirectory() as tmpdir:
-            db_path = Path(tmpdir) / "checkpoints.db"
-            checkpoint_path = str(db_path)
+            checkpoint_dir = Path(tmpdir) / "checkpoints"
             Path(tmpdir) / "report.md"
 
             # First, run until human_gate
@@ -99,13 +98,13 @@ index 123..456 100644
             run_command(
                 diff_path=str(diff_path),
                 thread_id=thread_id,
-                checkpoint_path=checkpoint_path,
+                checkpoint_dir=checkpoint_dir,
             )
 
             # Now resume with approval
             result = run_command(
                 thread_id=thread_id,
-                checkpoint_path=checkpoint_path,
+                checkpoint_dir=checkpoint_dir,
                 human_decision="approve",
             )
 
@@ -119,8 +118,7 @@ index 123..456 100644
         from review_graph.cli import run_command
 
         with tempfile.TemporaryDirectory() as tmpdir:
-            db_path = Path(tmpdir) / "checkpoints.db"
-            checkpoint_path = str(db_path)
+            checkpoint_dir = Path(tmpdir) / "checkpoints"
 
             diff_path = Path(tmpdir) / "test.diff"
             diff_path.write_text("""diff --git a/src/test.py b/src/test.py
@@ -137,13 +135,13 @@ index 123..456 100644
             run_command(
                 diff_path=str(diff_path),
                 thread_id=thread_id,
-                checkpoint_path=checkpoint_path,
+                checkpoint_dir=checkpoint_dir,
             )
 
             # Resume with rejection
             result = run_command(
                 thread_id=thread_id,
-                checkpoint_path=checkpoint_path,
+                checkpoint_dir=checkpoint_dir,
                 human_decision="reject",
             )
 
@@ -156,8 +154,7 @@ index 123..456 100644
         from review_graph.cli import run_command
 
         with tempfile.TemporaryDirectory() as tmpdir:
-            db_path = Path(tmpdir) / "checkpoints.db"
-            checkpoint_path = str(db_path)
+            checkpoint_dir = Path(tmpdir) / "checkpoints"
 
             diff_path = Path(tmpdir) / "test.diff"
             diff_path.write_text("""diff --git a/src/test.py b/src/test.py
@@ -171,13 +168,13 @@ index 123..456 100644
             run_command(
                 diff_path=str(diff_path),
                 thread_id=thread_id,
-                checkpoint_path=checkpoint_path,
+                checkpoint_dir=checkpoint_dir,
             )
 
             # Resume with approve
             run_command(
                 thread_id=thread_id,
-                checkpoint_path=checkpoint_path,
+                checkpoint_dir=checkpoint_dir,
                 human_decision="approve",
             )
 
@@ -194,8 +191,7 @@ class TestCliIntegration:
         from review_graph.cli import run_command
 
         with tempfile.TemporaryDirectory() as tmpdir:
-            db_path = Path(tmpdir) / "checkpoints.db"
-            checkpoint_path = str(db_path)
+            checkpoint_dir = Path(tmpdir) / "checkpoints"
 
             diff_path = Path(tmpdir) / "workflow.diff"
             diff_path.write_text("""diff --git a/src/auth.py b/src/auth.py
@@ -218,7 +214,7 @@ index 123..456 100644
             result1 = run_command(
                 diff_path=str(diff_path),
                 thread_id=thread_id,
-                checkpoint_path=checkpoint_path,
+                checkpoint_dir=checkpoint_dir,
             )
             assert result1 is not None
             # Should be waiting for human decision
@@ -227,7 +223,7 @@ index 123..456 100644
             # Step 2: Resume with approval
             result2 = run_command(
                 thread_id=thread_id,
-                checkpoint_path=checkpoint_path,
+                checkpoint_dir=checkpoint_dir,
                 human_decision="approve",
             )
 
@@ -241,8 +237,7 @@ index 123..456 100644
         from review_graph.cli import run_command
 
         with tempfile.TemporaryDirectory() as tmpdir:
-            db_path = Path(tmpdir) / "checkpoints.db"
-            checkpoint_path = str(db_path)
+            checkpoint_dir = Path(tmpdir) / "checkpoints"
 
             # Diff with a print statement
             diff_path = Path(tmpdir) / "test.diff"
@@ -261,13 +256,13 @@ index 123..456 100644
             run_command(
                 diff_path=str(diff_path),
                 thread_id=thread_id,
-                checkpoint_path=checkpoint_path,
+                checkpoint_dir=checkpoint_dir,
             )
 
             # Resume with approval
             result = run_command(
                 thread_id=thread_id,
-                checkpoint_path=checkpoint_path,
+                checkpoint_dir=checkpoint_dir,
                 human_decision="approve",
             )
 
@@ -275,3 +270,191 @@ index 123..456 100644
             report = result.get("report", "")
             assert "fake" not in report.lower()
             assert "invented" not in report.lower()
+
+
+class TestCliContract:
+    """Tests for the CLI contract from docs/desenho/4.md."""
+
+    def test_entry_point_exists_in_pyproject(self):
+        """The review entry point must be defined in pyproject.toml."""
+        import tomllib
+
+        pyproject_path = Path(__file__).parent.parent / "pyproject.toml"
+        with open(pyproject_path, "rb") as f:
+            config = tomllib.load(f)
+
+        assert "project" in config
+        assert "scripts" in config["project"]
+        assert "review" in config["project"]["scripts"]
+        assert config["project"]["scripts"]["review"] == "review_graph.cli:main"
+
+    def test_checkpoint_dir_flag_override(self):
+        """--checkpoint-dir overrides HITL_CHECKPOINT_DIR and defaults."""
+
+        from review_graph.cli import run_command
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            custom_dir = Path(tmpdir) / "custom_checkpoints"
+            custom_dir.mkdir()
+
+            diff_path = Path(tmpdir) / "test.diff"
+            diff_path.write_text("""diff --git a/src/test.py b/src/test.py
+index 123..456 100644
+--- a/src/test.py
++++ b/src/test.py
+@@ -1,2 +1,3 @@
+def hello():
++    print("world")
+""")
+
+            thread_id = "checkpoint-dir-test"
+
+            # Run with custom checkpoint-dir
+            run_command(
+                diff_path=str(diff_path),
+                thread_id=thread_id,
+                checkpoint_dir=str(custom_dir),
+            )
+
+            # Verify checkpoint was created in custom location
+            assert (custom_dir / "checkpoints.db").exists()
+
+    def test_reports_dir_flag_override(self):
+        """--reports-dir overrides HITL_REPORTS_DIR and defaults."""
+        from review_graph.cli import run_command
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmpdir = Path(tmpdir)
+            custom_reports = tmpdir / "custom_reports"
+            custom_reports.mkdir()
+
+            diff_path = tmpdir / "test.diff"
+            diff_path.write_text("""diff --git a/src/test.py b/src/test.py
+index 123..456 100644
+--- a/src/test.py
++++ b/src/test.py
+@@ -1,2 +1,3 @@
+def hello():
++    print("world")
+""")
+            thread_id = "reports-dir-test"
+
+            # First run - pauses at human_gate
+            run_command(
+                diff_path=str(diff_path),
+                thread_id=thread_id,
+                checkpoint_dir=str(tmpdir / "checkpoints"),
+                reports_dir=str(custom_reports),
+            )
+
+            # Resume with approval
+            run_command(
+                thread_id=thread_id,
+                checkpoint_dir=str(tmpdir / "checkpoints"),
+                reports_dir=str(custom_reports),
+                human_decision="approve",
+            )
+
+            # Verify report was created in custom location
+            report_file = custom_reports / f"{thread_id}.md"
+            assert report_file.exists()
+
+    def test_exit_0_on_human_gate_pause(self, tmp_path: Path):
+        """Exit code 0 when run pauses at human_gate."""
+        # Create a diff file
+        diff_path = tmp_path / "test.diff"
+        diff_path.write_text("""diff --git a/src/test.py b/src/test.py
+index 123..456 100644
+--- a/src/test.py
++++ b/src/test.py
+@@ -1,2 +1,3 @@
+def hello():
++    print("world")
+""")
+
+        result = subprocess.run(
+            [
+                "uv", "run", "python", "src/review_graph/cli.py",
+                "run", str(diff_path),
+                "--thread", "exit-test-pause",
+                "--checkpoint-dir", str(tmp_path / "checkpoints"),
+            ],
+            capture_output=True,
+            text=True,
+            cwd=Path(__file__).parent.parent,
+        )
+        assert result.returncode == 0, f"Expected exit 0, got {result.returncode}"
+
+    def test_exit_0_on_successful_resume(self, tmp_path: Path):
+        """Exit code 0 on successful resume with --approve."""
+        # Create a diff file
+        diff_path = tmp_path / "test.diff"
+        diff_path.write_text("""diff --git a/src/test.py b/src/test.py
+index 123..456 100644
+--- a/src/test.py
++++ b/src/test.py
+@@ -1,2 +1,3 @@
+def hello():
++    print("world")
+""")
+
+        # First create a checkpoint
+        subprocess.run(
+            ["uv", "run", "python", "src/review_graph/cli.py",
+             "run", str(diff_path),
+             "--thread", "exit-test-resume",
+             "--checkpoint-dir", str(tmp_path / "checkpoints")],
+            capture_output=True,
+            cwd=Path(__file__).parent.parent,
+        )
+
+        # Then resume
+        result = subprocess.run(
+            ["uv", "run", "python", "src/review_graph/cli.py",
+             "resume", "exit-test-resume",
+             "--approve",
+             "--checkpoint-dir", str(tmp_path / "checkpoints")],
+            capture_output=True,
+            text=True,
+            cwd=Path(__file__).parent.parent,
+        )
+        assert result.returncode == 0, f"Expected exit 0, got {result.returncode}"
+
+    def test_exit_1_on_missing_diff_file(self, tmp_path: Path):
+        """Exit code 1 when diff file is missing."""
+        result = subprocess.run(
+            ["uv", "run", "python", "src/review_graph/cli.py",
+             "run", str(tmp_path / "nonexistent.diff"),
+             "--thread", "exit-test-missing",
+             "--checkpoint-dir", str(tmp_path / "checkpoints")],
+            capture_output=True,
+            text=True,
+            cwd=Path(__file__).parent.parent,
+        )
+        assert result.returncode == 1, f"Expected exit 1, got {result.returncode}"
+        assert "review:" in result.stderr.lower() or "review:" in result.stdout.lower()
+
+    def test_exit_1_on_resume_without_approve_or_reject(self, tmp_path: Path):
+        """Exit code 1 when resume is called without --approve or --reject."""
+        result = subprocess.run(
+            ["uv", "run", "python", "src/review_graph/cli.py",
+             "resume", "some-thread-id",
+             "--checkpoint-dir", str(tmp_path / "checkpoints")],
+            capture_output=True,
+            text=True,
+            cwd=Path(__file__).parent.parent,
+        )
+        assert result.returncode == 1, f"Expected exit 1, got {result.returncode}"
+
+    def test_no_traceback_on_validation_error(self, tmp_path: Path):
+        """Validation errors should have short message, no traceback."""
+        result = subprocess.run(
+            ["uv", "run", "python", "src/review_graph/cli.py",
+             "run", str(tmp_path / "nonexistent.diff"),
+             "--thread", "traceback-test",
+             "--checkpoint-dir", str(tmp_path / "checkpoints")],
+            capture_output=True,
+            text=True,
+            cwd=Path(__file__).parent.parent,
+        )
+        assert "Traceback" not in result.stderr, "Should not have traceback in error output"
