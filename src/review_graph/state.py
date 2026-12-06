@@ -1,5 +1,9 @@
 """Typed state for the review graph."""
 
+from __future__ import annotations
+
+import functools
+import re
 from dataclasses import dataclass, field
 from typing import Literal
 
@@ -30,12 +34,9 @@ class Diff:
     """A parsed diff with helper for evidence checking."""
 
     content: str
-    _file_hunks: dict[str, list[tuple[int, str]]] = field(init=False, repr=False)
 
-    def __post_init__(self):
-        object.__setattr__(self, "_file_hunks", self._parse())
-
-    def _parse(self) -> dict[str, list[tuple[int, str]]]:
+    @functools.cached_property
+    def _file_hunks(self) -> dict[str, list[tuple[int, str]]]:
         """Parse diff into file -> list of (line_number, line_content)."""
         hunks: dict[str, list[tuple[int, str]]] = {}
         current_file: str | None = None
@@ -50,8 +51,6 @@ class Diff:
                 current_line = 0
             elif line.startswith("@@ "):
                 # Parse hunk header: @@ -old_start,old_count +new_start,new_count @@
-                import re
-
                 match = re.match(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@", line)
                 if match and current_file:
                     current_line = int(match.group(1))
@@ -60,9 +59,7 @@ class Diff:
                 if line.startswith(("+", " ")):
                     hunks[current_file].append((current_line, line[1:].rstrip("\n")))
                     current_line += 1
-                elif line.startswith("-"):
-                    # Removed line doesn't advance new file line number
-                    pass
+                # Removed lines (-) don't advance new file line number
 
         return hunks
 
@@ -124,10 +121,6 @@ class ReviewState:
     metrics: dict[str, dict] = field(default_factory=dict)  # node -> {attempts, latency_ms, tokens}
     human_decision: Literal["approve", "reject"] | None = None
     report: str | None = None
-
-    # LangGraph checkpoint fields
-    __checkpoint_ns: str = field(default="", init=False, repr=False)
-    __checkpoint_id: str | None = field(default=None, init=False, repr=False)
 
 
 def keep_grounded(findings: list[Finding], diff: Diff) -> list[Finding]:

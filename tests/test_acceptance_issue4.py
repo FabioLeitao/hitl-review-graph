@@ -97,7 +97,6 @@ index 123..456 100644
         checkpoint_db = checkpoint_dir / "checkpoints.db"
         assert checkpoint_db.exists(), "Checkpoint database should be created"
 
-    @pytest.mark.xfail(strict=True, reason="pending #4 - CLI has known import error: Field not defined (graph.py line 118)")
     def test_process_exits_cleanly_at_human_gate(self, tmp_path: Path):
         """Process should exit cleanly (no traceback) at human_gate."""
         diff_path = tmp_path / "test.diff"
@@ -505,7 +504,6 @@ index 123..456 100644
 class TestTwoInvalidModelAnswersInconclusive:
     """Critério de falha (teto de 2 tentativas): Dois respostas inválidas -> inconclusivo."""
 
-    @pytest.mark.xfail(strict=True, reason="pending #4 - CLI has known import error: Field not defined (graph.py line 118)")
     def test_two_invalid_responses_node_shows_inconclusive(self, tmp_path: Path):
         """After 2 invalid model responses, the node should register inconclusive."""
         diff_path = tmp_path / "invalid.diff"

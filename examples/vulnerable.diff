@@ -1,0 +1,16 @@
+diff --git a/src/auth.py b/src/auth.py
+index 123..456 100644
+--- a/src/auth.py
++++ b/src/auth.py
+@@ -10,6 +10,11 @@
+     return user
+ 
+ def verify_token(token: str) -> bool:
++    # VULNERABILITY: Hardcoded secret key
++    secret_key = "sk-12345-hardcoded-secret"
++    # VULNERABILITY: SQL injection via f-string
++    query = f"SELECT * FROM users WHERE token = '{token}'"
++    return execute_query(query)
+ 
+ def hash_password(password: str) -> str:
+     salt = os.urandom(32)
