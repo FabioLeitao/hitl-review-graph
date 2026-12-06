@@ -12,7 +12,6 @@ has known import errors (Field not defined from pydantic). The state.py
 module is working and has its own tests in test_state.py.
 """
 
-import json
 import os
 import subprocess
 from pathlib import Path
@@ -106,7 +105,9 @@ def approve(tmp_path: Path, fixture: str, thread_id: str) -> str:
     return report.read_text()
 
 
-def run_cli(args: list[str], env: dict | None = None, check: bool = True) -> subprocess.CompletedProcess:
+def run_cli(
+    args: list[str], env: dict | None = None, check: bool = True
+) -> subprocess.CompletedProcess:
     """Run the review CLI with the given arguments."""
     run_env = os.environ.copy()
     if env:
@@ -169,21 +170,25 @@ index 123..456 100644
         # Run with fake model that triggers human_gate
         model_path = FIXTURES_DIR / "fake_model_approve.json"
 
-        result = run_cli([
-            "run",
-            str(diff_path),
-            "--thread",
-            "acceptance-test-1",
-            "--checkpoint-dir",
-            str(checkpoint_dir),
-            "--reports-dir",
-            str(reports_dir),
-            "--model",
-            f"fake://{model_path}",
-        ])
+        result = run_cli(
+            [
+                "run",
+                str(diff_path),
+                "--thread",
+                "acceptance-test-1",
+                "--checkpoint-dir",
+                str(checkpoint_dir),
+                "--reports-dir",
+                str(reports_dir),
+                "--model",
+                f"fake://{model_path}",
+            ]
+        )
 
         # Should exit 0 when stopping at human_gate
-        assert result.returncode == 0, f"Expected exit 0, got {result.returncode}. stderr: {result.stderr}"
+        assert result.returncode == 0, (
+            f"Expected exit 0, got {result.returncode}. stderr: {result.stderr}"
+        )
 
         # Checkpoint should exist
         checkpoint_db = checkpoint_dir / "checkpoints.db"
@@ -208,18 +213,21 @@ index 123..456 100644
 
         model_path = FIXTURES_DIR / "fake_model_approve.json"
 
-        result = run_cli([
-            "run",
-            str(diff_path),
-            "--thread",
-            "acceptance-test-clean",
-            "--checkpoint-dir",
-            str(checkpoint_dir),
-            "--reports-dir",
-            str(reports_dir),
-            "--model",
-            f"fake://{model_path}",
-        ], check=False)
+        result = run_cli(
+            [
+                "run",
+                str(diff_path),
+                "--thread",
+                "acceptance-test-clean",
+                "--checkpoint-dir",
+                str(checkpoint_dir),
+                "--reports-dir",
+                str(reports_dir),
+                "--model",
+                f"fake://{model_path}",
+            ],
+            check=False,
+        )
 
         assert_cli_accepted_command(result)
         assert "Traceback" not in result.stderr, "Process should exit cleanly without traceback"
@@ -228,6 +236,10 @@ index 123..456 100644
             f"stdout: {result.stdout}\nstderr: {result.stderr}"
         )
         assert (checkpoint_dir / "checkpoints.db").exists(), "Checkpoint database should be created"
+        assert "Traceback" not in result.stdout
+        assert (
+            result.stdout.splitlines()[-1] == "paused at human_gate: thread acceptance-test-clean"
+        ), f"run did not report the pause at human_gate:\n{result.stdout}"
 
 
 class TestResumeInAnotherProcess:
@@ -257,18 +269,20 @@ index 123..456 100644
         model_path = FIXTURES_DIR / "fake_model_approve.json"
 
         # First run - stops at human_gate, exits 0
-        result1 = run_cli([
-            "run",
-            str(diff_path),
-            "--thread",
-            thread_id,
-            "--checkpoint-dir",
-            str(checkpoint_dir),
-            "--reports-dir",
-            str(reports_dir),
-            "--model",
-            f"fake://{model_path}",
-        ])
+        result1 = run_cli(
+            [
+                "run",
+                str(diff_path),
+                "--thread",
+                thread_id,
+                "--checkpoint-dir",
+                str(checkpoint_dir),
+                "--reports-dir",
+                str(reports_dir),
+                "--model",
+                f"fake://{model_path}",
+            ]
+        )
 
         assert result1.returncode == 0, f"First run should exit 0, got {result1.returncode}"
 
@@ -277,17 +291,19 @@ index 123..456 100644
         assert checkpoint_db.exists(), "Checkpoint should exist after first run"
 
         # Second run - resume with approve (new process)
-        result2 = run_cli([
-            "resume",
-            thread_id,
-            "--approve",
-            "--checkpoint-dir",
-            str(checkpoint_dir),
-            "--reports-dir",
-            str(reports_dir),
-            "--model",
-            f"fake://{model_path}",
-        ])
+        result2 = run_cli(
+            [
+                "resume",
+                thread_id,
+                "--approve",
+                "--checkpoint-dir",
+                str(checkpoint_dir),
+                "--reports-dir",
+                str(reports_dir),
+                "--model",
+                f"fake://{model_path}",
+            ]
+        )
 
         assert result2.returncode == 0, f"Resume should exit 0, got {result2.returncode}"
 
@@ -320,33 +336,37 @@ index 123..456 100644
         model_path = FIXTURES_DIR / "fake_model_reject.json"
 
         # First run - stops at human_gate, exits 0
-        result1 = run_cli([
-            "run",
-            str(diff_path),
-            "--thread",
-            thread_id,
-            "--checkpoint-dir",
-            str(checkpoint_dir),
-            "--reports-dir",
-            str(reports_dir),
-            "--model",
-            f"fake://{model_path}",
-        ])
+        result1 = run_cli(
+            [
+                "run",
+                str(diff_path),
+                "--thread",
+                thread_id,
+                "--checkpoint-dir",
+                str(checkpoint_dir),
+                "--reports-dir",
+                str(reports_dir),
+                "--model",
+                f"fake://{model_path}",
+            ]
+        )
 
         assert result1.returncode == 0, f"First run should exit 0, got {result1.returncode}"
 
         # Resume with reject in a "new process" (simulated by separate call)
-        result2 = run_cli([
-            "resume",
-            thread_id,
-            "--reject",
-            "--checkpoint-dir",
-            str(checkpoint_dir),
-            "--reports-dir",
-            str(reports_dir),
-            "--model",
-            f"fake://{model_path}",
-        ])
+        result2 = run_cli(
+            [
+                "resume",
+                thread_id,
+                "--reject",
+                "--checkpoint-dir",
+                str(checkpoint_dir),
+                "--reports-dir",
+                str(reports_dir),
+                "--model",
+                f"fake://{model_path}",
+            ]
+        )
 
         assert result2.returncode == 0, f"Resume should exit 0, got {result2.returncode}"
 
@@ -380,32 +400,36 @@ index 123..456 100644
         model_path = FIXTURES_DIR / "fake_model_approve.json"
 
         # Run to human_gate - must succeed
-        result1 = run_cli([
-            "run",
-            str(diff_path),
-            "--thread",
-            thread_id,
-            "--checkpoint-dir",
-            str(checkpoint_dir),
-            "--reports-dir",
-            str(reports_dir),
-            "--model",
-            f"fake://{model_path}",
-        ])
+        result1 = run_cli(
+            [
+                "run",
+                str(diff_path),
+                "--thread",
+                thread_id,
+                "--checkpoint-dir",
+                str(checkpoint_dir),
+                "--reports-dir",
+                str(reports_dir),
+                "--model",
+                f"fake://{model_path}",
+            ]
+        )
         assert result1.returncode == 0, f"Run should exit 0, got {result1.returncode}"
 
         # Approve - must succeed
-        result2 = run_cli([
-            "resume",
-            thread_id,
-            "--approve",
-            "--checkpoint-dir",
-            str(checkpoint_dir),
-            "--reports-dir",
-            str(reports_dir),
-            "--model",
-            f"fake://{model_path}",
-        ])
+        result2 = run_cli(
+            [
+                "resume",
+                thread_id,
+                "--approve",
+                "--checkpoint-dir",
+                str(checkpoint_dir),
+                "--reports-dir",
+                str(reports_dir),
+                "--model",
+                f"fake://{model_path}",
+            ]
+        )
         assert result2.returncode == 0, f"Resume should exit 0, got {result2.returncode}"
 
         # Verify report exists
@@ -434,32 +458,36 @@ index 123..456 100644
         model_path = FIXTURES_DIR / "fake_model_reject.json"
 
         # Run to human_gate - must succeed
-        result1 = run_cli([
-            "run",
-            str(diff_path),
-            "--thread",
-            thread_id,
-            "--checkpoint-dir",
-            str(checkpoint_dir),
-            "--reports-dir",
-            str(reports_dir),
-            "--model",
-            f"fake://{model_path}",
-        ])
+        result1 = run_cli(
+            [
+                "run",
+                str(diff_path),
+                "--thread",
+                thread_id,
+                "--checkpoint-dir",
+                str(checkpoint_dir),
+                "--reports-dir",
+                str(reports_dir),
+                "--model",
+                f"fake://{model_path}",
+            ]
+        )
         assert result1.returncode == 0, f"Run should exit 0, got {result1.returncode}"
 
         # Reject - must succeed
-        result2 = run_cli([
-            "resume",
-            thread_id,
-            "--reject",
-            "--checkpoint-dir",
-            str(checkpoint_dir),
-            "--reports-dir",
-            str(reports_dir),
-            "--model",
-            f"fake://{model_path}",
-        ])
+        result2 = run_cli(
+            [
+                "resume",
+                thread_id,
+                "--reject",
+                "--checkpoint-dir",
+                str(checkpoint_dir),
+                "--reports-dir",
+                str(reports_dir),
+                "--model",
+                f"fake://{model_path}",
+            ]
+        )
         assert result2.returncode == 0, f"Resume should exit 0, got {result2.returncode}"
 
         # Verify NO report exists
@@ -500,32 +528,36 @@ index 123..456 100644
         model_path = FIXTURES_DIR / "fake_model_fabricated_evidence.json"
 
         # Run to human_gate - must succeed
-        result1 = run_cli([
-            "run",
-            str(diff_path),
-            "--thread",
-            thread_id,
-            "--checkpoint-dir",
-            str(checkpoint_dir),
-            "--reports-dir",
-            str(reports_dir),
-            "--model",
-            f"fake://{model_path}",
-        ])
+        result1 = run_cli(
+            [
+                "run",
+                str(diff_path),
+                "--thread",
+                thread_id,
+                "--checkpoint-dir",
+                str(checkpoint_dir),
+                "--reports-dir",
+                str(reports_dir),
+                "--model",
+                f"fake://{model_path}",
+            ]
+        )
         assert result1.returncode == 0, f"Run should exit 0, got {result1.returncode}"
 
         # Approve - must succeed
-        result2 = run_cli([
-            "resume",
-            thread_id,
-            "--approve",
-            "--checkpoint-dir",
-            str(checkpoint_dir),
-            "--reports-dir",
-            str(reports_dir),
-            "--model",
-            f"fake://{model_path}",
-        ])
+        result2 = run_cli(
+            [
+                "resume",
+                thread_id,
+                "--approve",
+                "--checkpoint-dir",
+                str(checkpoint_dir),
+                "--reports-dir",
+                str(reports_dir),
+                "--model",
+                f"fake://{model_path}",
+            ]
+        )
         assert result2.returncode == 0, f"Resume should exit 0, got {result2.returncode}"
 
         # First verify we have a report (positive check)
@@ -534,9 +566,15 @@ index 123..456 100644
 
         # Check report does NOT contain fabricated evidence
         report_content = report_file.read_text()
-        assert "fabricated" not in report_content.lower(), "Fabricated evidence should not appear in report"
-        assert "invented" not in report_content.lower(), "Invented evidence should not appear in report"
-        assert "nonexistent" not in report_content.lower(), "Nonexistent findings should not appear in report"
+        assert "fabricated" not in report_content.lower(), (
+            "Fabricated evidence should not appear in report"
+        )
+        assert "invented" not in report_content.lower(), (
+            "Invented evidence should not appear in report"
+        )
+        assert "nonexistent" not in report_content.lower(), (
+            "Nonexistent findings should not appear in report"
+        )
 
     def test_multiline_evidence_with_empty_line_does_not_match(self, tmp_path: Path):
         """Multi-line evidence with empty line that doesn't exist in diff should not match."""
@@ -563,32 +601,36 @@ index 123..456 100644
         model_path = FIXTURES_DIR / "fake_model_multiline_with_empty.json"
 
         # Run to human_gate - must succeed
-        result1 = run_cli([
-            "run",
-            str(diff_path),
-            "--thread",
-            thread_id,
-            "--checkpoint-dir",
-            str(checkpoint_dir),
-            "--reports-dir",
-            str(reports_dir),
-            "--model",
-            f"fake://{model_path}",
-        ])
+        result1 = run_cli(
+            [
+                "run",
+                str(diff_path),
+                "--thread",
+                thread_id,
+                "--checkpoint-dir",
+                str(checkpoint_dir),
+                "--reports-dir",
+                str(reports_dir),
+                "--model",
+                f"fake://{model_path}",
+            ]
+        )
         assert result1.returncode == 0, f"Run should exit 0, got {result1.returncode}"
 
         # Approve - must succeed
-        result2 = run_cli([
-            "resume",
-            thread_id,
-            "--approve",
-            "--checkpoint-dir",
-            str(checkpoint_dir),
-            "--reports-dir",
-            str(reports_dir),
-            "--model",
-            f"fake://{model_path}",
-        ])
+        result2 = run_cli(
+            [
+                "resume",
+                thread_id,
+                "--approve",
+                "--checkpoint-dir",
+                str(checkpoint_dir),
+                "--reports-dir",
+                str(reports_dir),
+                "--model",
+                f"fake://{model_path}",
+            ]
+        )
         assert result2.returncode == 0, f"Resume should exit 0, got {result2.returncode}"
 
 
@@ -636,106 +678,13 @@ class TestTwoInvalidModelAnswersInconclusive:
         assert "reviewer: inconclusive attempts=2 kept=0 dropped=0" in result.stdout.splitlines(), (
             f"stdout lacks the reviewer inconclusive line:\n{result.stdout}"
         )
-
-
-class TestStatsShowsLatencyAndAttempts:
-    """Critério 6: stats mostra latência e tentativas por nó."""
-
-    @pytest.mark.xfail(strict=True, reason="pending #4 stats subcommand and JSONL telemetry (outside increment B)")
-    def test_stats_command_outputs_jsonl_with_metrics(self, tmp_path: Path):
-        """The stats command should output metrics including latency and attempts."""
-        # First create a checkpointed state
-        diff_path = tmp_path / "stats.diff"
-        diff_path.write_text("""diff --git a/src/test.py b/src/test.py
-index 123..456 100644
---- a/src/test.py
-+++ b/src/test.py
-@@ -1,3 +1,4 @@
- def hello():
-+    print("world")
-     return "hello"
-""")
-
-        checkpoint_dir = tmp_path / "checkpoints"
-        checkpoint_dir.mkdir()
-        reports_dir = tmp_path / "reports"
-        reports_dir.mkdir()
-        thread_id = "stats-test"
-
-        model_path = FIXTURES_DIR / "fake_model_approve.json"
-
-        # Run to create a thread with some activity - must succeed
-        result1 = run_cli([
-            "run",
-            str(diff_path),
-            "--thread",
-            thread_id,
-            "--checkpoint-dir",
-            str(checkpoint_dir),
-            "--reports-dir",
-            str(reports_dir),
-            "--model",
-            f"fake://{model_path}",
-        ])
-        assert result1.returncode == 0, f"Run should exit 0, got {result1.returncode}"
-
-        # Get stats
-        result = run_cli([
-            "stats",
-            thread_id,
-            "--checkpoint-dir",
-            str(checkpoint_dir),
-        ], check=False)
-
-        # Stats should return some output
-        assert result.returncode == 0, f"stats command should succeed, got {result.returncode}"
-        assert len(result.stdout) > 0, "stats should produce output"
-
-        # Verify JSONL format (each line is valid JSON)
-        for line in result.stdout.strip().split("\n"):
-            if line.strip():
-                try:
-                    record = json.loads(line)
-                    # Should have node information
-                    assert "node" in record or "thread_id" in record, "Record should have node or thread_id"
-                except json.JSONDecodeError:
-                    pytest.fail(f"Invalid JSON in stats output: {line}")
-
-
-class TestMcpToolWorking:
-    """Critério 5: MCP tool funcionando.
-
-    O servidor MCP (src/review_graph/mcp_server.py, SPEC "Layout") é um
-    processo próprio que fala MCP por stdio e expõe `read_diff_hunk`.
-    O critério 5 está FORA do incremento B (docs/desenho/4.md): o teste fica
-    xfail até o incremento de MCP, e só passa com um servidor MCP de verdade.
-    """
-
-    @pytest.mark.xfail(strict=True, reason="pending #4 MCP (outside increment B): mcp_server.py not implemented")
-    def test_mcp_read_diff_hunk_returns_content(self):
-        """The MCP server must list the `read_diff_hunk` tool over stdio."""
-        pytest.importorskip("mcp")
-        import asyncio
-
-        from mcp import ClientSession, StdioServerParameters
-        from mcp.client.stdio import stdio_client
-
-        root = Path(__file__).parent.parent
-        params = StdioServerParameters(
-            command="uv",
-            args=["run", "python", "src/review_graph/mcp_server.py"],
-            cwd=str(root),
+        assert result.stdout.splitlines()[-1] == f"paused at human_gate: thread {thread_id}", (
+            result.stdout
         )
+        assert "Traceback" not in result.stdout
 
-        async def list_tool_names() -> list[str]:
-            async with stdio_client(params) as (read, write):
-                async with ClientSession(read, write) as session:
-                    await session.initialize()
-                    listed = await session.list_tools()
-                    return [t.name for t in listed.tools]
 
-        names = asyncio.run(asyncio.wait_for(list_tool_names(), timeout=60))
-        assert "read_diff_hunk" in names, f"MCP server does not expose read_diff_hunk: {names}"
+# Critério 5 (MCP) e critério 6 (stats): ver tests/test_acceptance_issue4_c.py (A4-C1-*, A4-C2-*).
 
 
 class TestIncrementBModelNodes:
@@ -743,18 +692,28 @@ class TestIncrementBModelNodes:
 
     def test_A4_B_2_fabricated_evidence_is_dropped_and_counted(self, tmp_path: Path):
         """A4-B-2: ungrounded finding -> `reviewer: ok attempts=1 kept=0 dropped=1`."""
-        result, _ = run_to_gate(tmp_path, EXAMPLE_PY_DIFF, "fake_model_fabricated_evidence.json", "grounding-thread")
+        result, _ = run_to_gate(
+            tmp_path, EXAMPLE_PY_DIFF, "fake_model_fabricated_evidence.json", "grounding-thread"
+        )
         assert result.returncode == 0, result.stderr
-        assert "reviewer: ok attempts=1 kept=0 dropped=1" in result.stdout.splitlines(), result.stdout
+        assert "reviewer: ok attempts=1 kept=0 dropped=1" in result.stdout.splitlines(), (
+            result.stdout
+        )
 
     def test_A4_B_3_all_three_nodes_inconclusive_in_order(self, tmp_path: Path):
         """A4-B-3: invalid security answer and absent adversarial key -> both inconclusive, in order."""
-        result, _ = run_to_gate(tmp_path, TEST_PY_DIFF, "fake_model_two_invalid.json", "three-nodes-thread")
+        result, _ = run_to_gate(
+            tmp_path, TEST_PY_DIFF, "fake_model_two_invalid.json", "three-nodes-thread"
+        )
         assert result.returncode == 0, result.stderr
         lines = result.stdout.splitlines()
         assert "security: inconclusive attempts=2 kept=0 dropped=0" in lines, result.stdout
         assert "adversarial: inconclusive attempts=2 kept=0 dropped=0" in lines, result.stdout
-        order = [ln.split(":")[0] for ln in lines if ln.split(":")[0] in ("reviewer", "security", "adversarial")]
+        order = [
+            ln.split(":")[0]
+            for ln in lines
+            if ln.split(":")[0] in ("reviewer", "security", "adversarial")
+        ]
         assert order == ["reviewer", "security", "adversarial"], result.stdout
         assert lines[-1] == "paused at human_gate: thread three-nodes-thread", result.stdout
 
