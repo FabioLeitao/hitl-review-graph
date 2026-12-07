@@ -107,6 +107,12 @@ class Diff:
                         if candidate_line != "":
                             match = False
                             break
+                    elif ev_line.strip() == "":
+                        # Whitespace-only evidence line must match an empty diff line
+                        # (not just be a substring of a non-empty line)
+                        if candidate_line != "":
+                            match = False
+                            break
                     elif ev_line not in candidate_line:
                         match = False
                         break

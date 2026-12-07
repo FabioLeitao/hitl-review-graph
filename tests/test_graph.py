@@ -206,3 +206,43 @@ class TestInvalidModelResponse:
 
         # Node should check attempts and register inconclusive
         assert state.metrics.get("reviewer", {}).get("attempts") == 2
+
+    def test_whitespace_evidence_line_dropped_when_diff_has_code(self):
+        """A4-C3-5: Given evidence with a whitespace-only line against a diff
+        that has non-empty code at that position, the finding must be dropped.
+
+        Regression test: evidence "def f():\n    \n    return 1" against a diff
+        whose middle line is "    x = eval(user_input)" must be dropped.
+        """
+        from review_graph.state import keep_grounded
+
+        # Diff where line 2 has actual code, not empty
+        diff_content = """diff --git a/src/example.py b/src/example.py
+index 123..456 100644
+--- a/src/example.py
++++ b/src/example.py
+@@ -1,3 +1,3 @@
+ def f():
+     x = eval(user_input)
+     return 1
+"""
+        diff = Diff(content=diff_content)
+        hunks = diff._file_hunks.get('src/example.py', [])
+        assert len(hunks) == 3
+
+        # Evidence with whitespace-only middle line (4 spaces)
+        # This should NOT match because diff has "    x = eval(user_input)" at line 2
+        evidence = "def f():\n    \n    return 1"
+
+        finding = Finding(
+            file="src/example.py",
+            line=1,
+            severity="high",
+            claim="Test finding",
+            evidence=evidence,
+        )
+
+        grounded = keep_grounded([finding], diff)
+
+        # Finding should be DROPPED because "    " is not a standalone match
+        assert len(grounded) == 0, f"Finding should be dropped, but got: {grounded}"
