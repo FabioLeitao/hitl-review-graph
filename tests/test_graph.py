@@ -287,4 +287,4 @@ index 123..456 100644
         assert call["tool"] == "read_diff_hunk"
         assert call["file"] == "src/auth.py"
         assert call["line"] == 13
-        assert call["result"] in ("found", "not_found", "error")
+        assert call["result"] == "found"

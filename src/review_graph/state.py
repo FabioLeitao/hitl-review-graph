@@ -120,8 +120,8 @@ class Diff:
                     _, candidate_line = hunks[i + j]
                     if j == 0:
                         # First line: suffix match (endswith), but empty line matches exactly
-                        if ev_line == "":
-                            if candidate_line != "":
+                        if ev_line.strip() == "":
+                            if candidate_line != ev_line:
                                 match = False
                                 break
                         elif not candidate_line.endswith(ev_line):
@@ -138,8 +138,8 @@ class Diff:
                                 break
                     elif j == len(evidence_lines) - 1:
                         # Last line: prefix match (startswith), but empty line matches exactly
-                        if ev_line == "":
-                            if candidate_line != "":
+                        if ev_line.strip() == "":
+                            if candidate_line != ev_line:
                                 match = False
                                 break
                         elif not candidate_line.startswith(ev_line):

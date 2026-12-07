@@ -641,3 +641,19 @@ class TestReviewState:
         assert state.metrics == {}
         assert state.human_decision is None
         assert state.report is None
+
+
+def test_D4_R1_6_whitespace_only_edge_lines_match_exactly():
+    """D4-R1-6 (G4): a whitespace-only first or last evidence line needs exact equality."""
+    diff_content = (
+        "diff --git a/src/w.py b/src/w.py\n"
+        "--- a/src/w.py\n"
+        "+++ b/src/w.py\n"
+        "@@ -1,3 +1,3 @@\n"
+        " def f():\n"
+        "     return 1\n"
+        "     y = 2\n"
+    )
+    diff = Diff(content=diff_content)
+    assert not diff.contains("src/w.py", "    return 1\n  ", 2)
+    assert not diff.contains("src/w.py", "  \n    return 1", 1)
