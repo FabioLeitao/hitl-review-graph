@@ -11,6 +11,7 @@ from typing import Literal
 
 from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.graph import StateGraph
+from langgraph.graph.state import CompiledStateGraph
 from langgraph.types import interrupt
 
 # Import from state
@@ -44,7 +45,7 @@ __all__ = [
 ]
 
 
-def create_review_graph(checkpointer=None, model=None, diff_path: str | None = None) -> StateGraph:
+def create_review_graph(checkpointer=None, model=None, diff_path: str | None = None) -> CompiledStateGraph:
     """Create and compile the review graph.
 
     Args:
@@ -191,7 +192,8 @@ def validate_response(response: dict) -> tuple[bool, str | None]:
         if not isinstance(finding.get("file"), str) or not finding.get("file"):
             return False, f"Finding {i}: 'file' must be a non-empty string"
 
-        if not isinstance(finding.get("line"), int) or finding.get("line") < 1:
+        line_val = finding.get("line")
+        if not isinstance(line_val, int) or line_val < 1:
             return False, f"Finding {i}: 'line' must be an integer >= 1"
 
         if finding.get("severity") not in {"low", "medium", "high", "critical"}:

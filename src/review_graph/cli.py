@@ -7,6 +7,7 @@ import json
 import os
 import sys
 from pathlib import Path
+from typing import Any, cast
 
 from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.types import Command
@@ -60,14 +61,35 @@ def write_telemetry(reports_path: str, thread_id: str, telemetry: dict) -> None:
 
 
 def redact_model_spec(model_spec: str | None) -> str | None:
-    """Redact sensitive information from model specification for telemetry."""
+    """Redact sensitive information from model specification for telemetry.
+
+    For openai:// URLs, remove userinfo and query strings from the URL.
+    For other specs (fake://, etc.), return only the scheme with a placeholder.
+    """
     if not model_spec:
         return None
-    # Remove any API keys, tokens, or secrets from the model spec
-    if "://" in model_spec:
-        scheme, rest = model_spec.split("://", 1)
-        return f"{scheme}://{rest}"
-    return model_spec
+
+    if "://" not in model_spec:
+        return model_spec
+
+    from urllib.parse import urlparse
+
+    try:
+        parsed = urlparse(model_spec)
+        # Remove userinfo (username:password@) from netloc
+        safe_netloc = parsed.netloc.split("@")[-1] if "@" in parsed.netloc else parsed.netloc
+        # Remove query string
+        safe_path = parsed.path.rstrip("?") if parsed.path.endswith("?") else parsed.path
+
+        # For fake:// and other local specs, redact the path entirely to avoid leaking paths
+        if parsed.scheme == "fake":
+            return "fake://<redacted>"
+
+        redacted = f"{parsed.scheme}://{safe_netloc}{safe_path}"
+        return redacted
+    except Exception:
+        # If parsing fails, return the original with minimal redaction
+        return model_spec
 
 
 def run_command(
@@ -149,7 +171,7 @@ def run_command(
     return result
 
 
-def load_checkpoint(thread_id: str, checkpoint_dir: str) -> dict | None:
+def load_checkpoint(thread_id: str, checkpoint_dir: str) -> dict[str, Any] | None:
     """Load checkpoint state for a thread.
 
     Returns the state dict or None if not found.
@@ -162,7 +184,7 @@ def load_checkpoint(thread_id: str, checkpoint_dir: str) -> dict | None:
     with SqliteSaver.from_conn_string(str(db_path)) as saver:
         checkpoint = saver.get_tuple({"configurable": {"thread_id": thread_id}})
         if checkpoint:
-            return checkpoint.checkpoint
+            return cast(dict[str, Any], checkpoint.checkpoint)
     return None
 
 

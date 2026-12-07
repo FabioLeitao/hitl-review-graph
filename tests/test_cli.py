@@ -268,6 +268,7 @@ index 123..456 100644
             )
 
             # Report should NOT contain fake findings
+            assert result is not None, "resume with approve should return result"
             report = result.get("report", "")
             assert "fake" not in report.lower()
             assert "invented" not in report.lower()

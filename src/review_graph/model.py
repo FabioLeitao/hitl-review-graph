@@ -21,10 +21,11 @@ class ProviderError(Exception):
 class FakeProvider:
     """Return deterministic responses loaded from a fixture."""
 
-    def __init__(self, responses: dict[str, object]) -> None:
+    def __init__(self, responses: dict[str, object], spec: str | None = None) -> None:
         configured = responses.get("responses", {})
         self.responses = configured if isinstance(configured, dict) else {}
         self.calls: dict[str, int] = {}
+        self.spec = spec
 
     def __call__(self, node: str, prompt: str) -> str:
         del prompt
@@ -39,10 +40,11 @@ class FakeProvider:
 class OpenAIProvider:
     """OpenAI-compatible provider using urllib."""
 
-    def __init__(self, base_url: str, api_key: str, model: str) -> None:
+    def __init__(self, base_url: str, api_key: str, model: str, spec: str) -> None:
         self.base_url = base_url.rstrip("/")
         self.api_key = api_key
         self.model = model
+        self.spec = spec
 
     def __call__(self, node: str, prompt: str) -> str:
         del node
@@ -90,7 +92,7 @@ def load_provider(spec: str) -> Provider:
                 raise ValueError
         except (OSError, json.JSONDecodeError, ValueError):
             raise ValueError(f"invalid fake model fixture: {path}") from None
-        return FakeProvider(data)
+        return FakeProvider(data, spec=spec)
 
     if spec.startswith("openai://"):
         base_url = os.environ.get("REVIEW_BASE_URL")
@@ -102,6 +104,6 @@ def load_provider(spec: str) -> Provider:
         model = os.environ.get("REVIEW_MODEL")
         if not model:
             raise ValueError("REVIEW_MODEL is not set")
-        return OpenAIProvider(base_url, api_key, model)
+        return OpenAIProvider(base_url, api_key, model, spec)
 
     raise ValueError(f"unsupported model: {spec}")
