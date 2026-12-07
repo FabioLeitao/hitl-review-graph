@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from review_graph.model import ProviderError, load_provider
+from review_graph.model import OpenAIProvider, ProviderError, load_provider
 
 
 def find_free_port() -> int:
@@ -347,6 +347,100 @@ class TestOpenAIProvider:
             assert "test-key" not in error_msg
             assert "500" in error_msg
             assert secret_body not in error_msg, f"Response body leaked in error: {error_msg}"
+        finally:
+            server.shutdown()
+            server.server_close()
+            for k in ["REVIEW_BASE_URL", "REVIEW_API_KEY", "REVIEW_MODEL"]:
+                os.environ.pop(k, None)
+
+    def test_empty_api_key_raises_value_error(self):
+        """Empty REVIEW_API_KEY ('') raises ValueError like missing key."""
+        os.environ["REVIEW_BASE_URL"] = "http://127.0.0.1:9999"
+        os.environ["REVIEW_API_KEY"] = ""  # Empty string
+        os.environ["REVIEW_MODEL"] = "gpt-4o-mini"
+
+        with pytest.raises(ValueError) as exc_info:
+            load_provider("openai://freellmapi")
+
+        error_msg = str(exc_info.value)
+        assert "REVIEW_API_KEY" in error_msg
+
+        # Cleanup
+        for k in ["REVIEW_BASE_URL", "REVIEW_API_KEY", "REVIEW_MODEL"]:
+            os.environ.pop(k, None)
+
+    def test_http_401_raises_provider_error(self, tmp_path: Path):
+        """HTTP 401 from server raises ProviderError (counts as attempt, not exit 1)."""
+        port = find_free_port()
+        server = self._make_server(port, status_code=401)
+
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+
+        try:
+            os.environ["REVIEW_BASE_URL"] = f"http://127.0.0.1:{port}"
+            os.environ["REVIEW_API_KEY"] = "test-key"
+            os.environ["REVIEW_MODEL"] = "gpt-4o-mini"
+
+            provider = load_provider("openai://freellmapi")
+
+            with pytest.raises(ProviderError) as exc_info:
+                provider("reviewer", "test prompt")
+
+            error_msg = str(exc_info.value)
+            assert "test-key" not in error_msg
+            assert "401" in error_msg
+        finally:
+            server.shutdown()
+            server.server_close()
+            for k in ["REVIEW_BASE_URL", "REVIEW_API_KEY", "REVIEW_MODEL"]:
+                os.environ.pop(k, None)
+
+    def test_timeout_parameter(self, tmp_path: Path):
+        """Timeout is configurable via provider constructor."""
+        port = find_free_port()
+
+        # Server that accepts connection but never responds
+        class SlowHandler(http.server.BaseHTTPRequestHandler):
+            def do_POST(self):
+                import time
+
+                time.sleep(10)  # Never responds in time
+
+            def log_message(self, format, *args):
+                pass
+
+        server = http.server.HTTPServer(("127.0.0.1", port), SlowHandler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+
+        try:
+            os.environ["REVIEW_BASE_URL"] = f"http://127.0.0.1:{port}"
+            os.environ["REVIEW_API_KEY"] = "test-key"
+            os.environ["REVIEW_MODEL"] = "gpt-4o-mini"
+
+            # Create provider with short timeout (0.2 seconds)
+            provider = OpenAIProvider(
+                base_url=f"http://127.0.0.1:{port}",
+                api_key="test-key",
+                model="gpt-4o-mini",
+                spec="openai://test",
+                timeout=0.2,
+            )
+
+            import time
+
+            start = time.time()
+            with pytest.raises(ProviderError) as exc_info:
+                provider("reviewer", "test prompt")
+            elapsed = time.time() - start
+
+            # Should timeout in less than 2 seconds (not the default 60)
+            assert elapsed < 2.0, f"Timeout took too long: {elapsed}s"
+            assert (
+                "timeout" in str(exc_info.value).lower()
+                or "timed out" in str(exc_info.value).lower()
+            )
         finally:
             server.shutdown()
             server.server_close()

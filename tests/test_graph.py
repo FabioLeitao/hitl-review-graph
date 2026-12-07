@@ -236,3 +236,55 @@ index 123..456 100644
 
         # Finding should be DROPPED because "    " is not a standalone match
         assert len(grounded) == 0, f"Finding should be dropped, but got: {grounded}"
+
+
+class TestMcpToolCallsRecorded:
+    """Blocker 4: Test that the graph records MCP tool calls for reviewer findings."""
+
+    def test_reviewer_node_records_mcp_tool_calls(self, tmp_path):
+        """When reviewer node finds issues, it should call MCP read_diff_hunk and record the calls."""
+        from review_graph.graph import create_review_graph
+
+        # Provider that returns a finding with specific file and line
+        def provider(node, prompt):
+            if node == "reviewer":
+                return '{"findings": [{"file": "src/auth.py", "line": 13, "severity": "high", "claim": "Hardcoded secret", "evidence": "secret_key = \\"sk-12345\\""}]}'
+            return '{"findings": []}'
+
+        # Create a temp diff file for MCP server to read
+        diff_content = """diff --git a/src/auth.py b/src/auth.py
+index 123..456 100644
+--- a/src/auth.py
++++ b/src/auth.py
+@@ -10,6 +10,11 @@
+     return user
+
+ def verify_token(token: str) -> bool:
++    # VULNERABILITY: Hardcoded secret key
++    secret_key = "sk-12345-hardcoded-secret"
++    # VULNERABILITY: SQL injection
++    query = f"SELECT * FROM users WHERE token = '{token}'"
++    return execute_query(query)
+"""
+        diff_file = tmp_path / "test.diff"
+        diff_file.write_text(diff_content)
+
+        graph = create_review_graph(model=provider, diff_path=str(diff_file))
+
+        result = cast(Any, graph).invoke(
+            ReviewState(
+                diff=Diff(diff_content),
+                thread_id="mcp-test",
+            ),
+            config={"configurable": {"thread_id": "mcp-test"}},
+        )
+
+        # Verify MCP tool calls were recorded for reviewer
+        assert "mcp_tool_calls" in result, "mcp_tool_calls should be recorded"
+        mcp_calls = result["mcp_tool_calls"]
+        assert len(mcp_calls) == 1, f"Expected 1 MCP call, got {len(mcp_calls)}"
+        call = mcp_calls[0]
+        assert call["tool"] == "read_diff_hunk"
+        assert call["file"] == "src/auth.py"
+        assert call["line"] == 13
+        assert call["result"] in ("found", "not_found", "error")

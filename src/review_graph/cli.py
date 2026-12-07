@@ -246,7 +246,7 @@ def main() -> int:
             validate_thread_id(thread_id)
         except ValueError as exc:
             sys.stderr.write(f"review: {exc}\n")
-            return 2
+            return 1
 
     if args.command == "run":
         try:

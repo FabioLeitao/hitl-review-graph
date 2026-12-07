@@ -89,8 +89,8 @@ Measured:
 ## Limitations
 
 - Real provider not exercised; only fake provider and local fake HTTP endpoint verified.
-- Single-line evidence uses substring matching: a fabricated "x = 1" passes against "x = 10" in the diff.
-- Multi-line evidence uses exact line-by-line comparison after stripping whitespace.
+- Evidence is matched literally (whitespace is significant) with a token-boundary rule, so "x = 1" no longer matches "x = 10". Residue: the rule does not treat "." as part of a number, so a fabricated "x = 1" still passes against "x = 1.5".
+- Multi-line evidence: the first line must be the end of a diff line, middle lines must be equal, and the last line must be the start of a diff line; no whitespace stripping.
 - MCP server is local and read-only; it exposes only `read_diff_hunk` over stdio; no filesystem access outside the synthetic diff.
 - Thread ID validation rejects path traversal (`..`) and non-alphanumeric characters (allowed: A-Z, a-z, 0-9, `.`, `_`, `-`).
 - `keep_grounded` drops findings whose evidence does not appear verbatim in the diff at the specified line.

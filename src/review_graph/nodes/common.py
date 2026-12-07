@@ -66,22 +66,30 @@ async def _call_mcp_read_diff_hunk(diff_path: str, file: str, line: int) -> str 
         args=["-m", "review_graph.mcp_server", "--diff", diff_path],
     )
 
-    async with stdio_client(params) as (read, write):
-        async with ClientSession(read, write) as session:
-            await session.initialize()
-            try:
-                result = await asyncio.wait_for(
-                    session.call_tool("read_diff_hunk", {"file": file, "line": line}),
-                    timeout=30.0,
-                )
-            except TimeoutError:
-                raise McpCallError("read_diff_hunk timed out") from None
-
-            if result.isError:
-                raise McpCallError("read_diff_hunk returned an error")
-            if result.content:
-                return "".join(getattr(c, "text", "") for c in result.content)
-    return None
+    error: str | None = None
+    text: str | None = None
+    try:
+        async with stdio_client(params) as (read, write):
+            async with ClientSession(read, write) as session:
+                await session.initialize()
+                try:
+                    result = await asyncio.wait_for(
+                        session.call_tool("read_diff_hunk", {"file": file, "line": line}),
+                        timeout=30.0,
+                    )
+                except TimeoutError:
+                    error = "read_diff_hunk timed out"
+                else:
+                    if result.isError:
+                        error = "read_diff_hunk returned an error"
+                    elif result.content:
+                        text = "".join(getattr(c, "text", "") for c in result.content)
+    except BaseExceptionGroup as eg:
+        # anyio wraps failures inside the client context in an ExceptionGroup.
+        raise McpCallError(f"read_diff_hunk failed: {type(eg.exceptions[0]).__name__}") from None
+    if error is not None:
+        raise McpCallError(error)
+    return text
 
 
 def call_node_model(

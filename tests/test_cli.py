@@ -654,7 +654,7 @@ class TestThreadIdValidation:
             text=True,
             cwd=Path(__file__).parent.parent,
         )
-        assert result.returncode == 2, f"Expected exit 2, got {result.returncode}"
+        assert result.returncode == 1, f"Expected exit 1, got {result.returncode}"
         assert "review: invalid thread_id" in result.stderr
         assert ".." in result.stderr
 
@@ -677,7 +677,7 @@ class TestThreadIdValidation:
             text=True,
             cwd=Path(__file__).parent.parent,
         )
-        assert result.returncode == 2
+        assert result.returncode == 1
         assert "review: invalid thread_id" in result.stderr
 
     def test_thread_id_validation_before_checkpoint_access(self, tmp_path: Path):
@@ -702,7 +702,7 @@ class TestThreadIdValidation:
             text=True,
             cwd=Path(__file__).parent.parent,
         )
-        assert result.returncode == 2
+        assert result.returncode == 1
         # Should not have created checkpoint or report directories
         assert not (tmp_path / "checkpoints").exists()
         assert not (tmp_path / "reports").exists()

@@ -60,11 +60,14 @@ class FakeProvider:
 class OpenAIProvider:
     """OpenAI-compatible provider using urllib."""
 
-    def __init__(self, base_url: str, api_key: str, model: str, spec: str) -> None:
+    def __init__(
+        self, base_url: str, api_key: str, model: str, spec: str, timeout: float = 60.0
+    ) -> None:
         self.base_url = base_url.rstrip("/")
         self.api_key = api_key
         self.model = model
         self.spec = spec
+        self.timeout = timeout
         # Build opener that refuses redirects
         self._opener = urllib.request.build_opener(NoRedirectHandler)
 
@@ -84,7 +87,7 @@ class OpenAIProvider:
 
         req = urllib.request.Request(url, data=body, headers=headers, method="POST")
         try:
-            with self._opener.open(req, timeout=60) as resp:
+            with self._opener.open(req, timeout=self.timeout) as resp:
                 if resp.status >= 400:
                     resp.read()  # consume body to avoid resource warning
                     raise ProviderError(f"HTTP {resp.status}")

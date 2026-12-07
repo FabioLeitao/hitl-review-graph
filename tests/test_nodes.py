@@ -5,7 +5,11 @@ import json
 import pytest
 from pydantic import ValidationError
 
-from review_graph.nodes.common import NodeResponse, call_node_model, make_model_node
+from review_graph.nodes.common import (
+    NodeResponse,
+    call_node_model,
+    make_model_node,
+)
 from review_graph.state import Diff
 
 VALID_FINDING = {
@@ -124,3 +128,16 @@ def test_D4_B3_8_model_node_without_model_returns_empty_update():
     state = type("State", (), {})()
 
     assert make_model_node("reviewer", None)(state) == {}
+
+
+def test_mcp_call_error_is_not_wrapped_in_exception_group():
+    """Blocker 2: a path-traversal file makes the tool fail; the caller must get McpCallError."""
+    import pathlib
+
+    import pytest
+
+    from review_graph.nodes.common import McpCallError, read_diff_hunk_mcp
+
+    diff = pathlib.Path(__file__).resolve().parent.parent / "examples" / "vulnerable.diff"
+    with pytest.raises(McpCallError):
+        read_diff_hunk_mcp(str(diff), "../x", 1)

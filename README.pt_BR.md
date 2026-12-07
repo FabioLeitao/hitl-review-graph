@@ -89,8 +89,8 @@ Medidos:
 ## Limitações
 
 - Provedor real não exercitado; apenas provedor falso e endpoint HTTP falso local verificados.
-- Evidência de linha única usa correspondência de substring: um "x = 1" fabricado passa contra "x = 10" no diff.
-- Evidência multilinha usa comparação exata linha a linha após remoção de espaços em branco.
+- A evidência é comparada ao pé da letra (o espaço em branco conta), com uma regra de fronteira de token: "x = 1" não casa mais com "x = 10". Resíduo: a regra não trata "." como parte do número, então um "x = 1" inventado ainda passa contra "x = 1.5".
+- Evidência de várias linhas: a primeira linha precisa ser o fim de uma linha do diff, as do meio iguais e a última o começo de uma linha do diff, sem remover espaços.
 - Servidor MCP é local e somente leitura; expõe apenas `read_diff_hunk` via stdio; nenhum acesso ao sistema de arquivos fora do diff sintético.
 - Validação de thread ID rejeita travessia de caminho (`..`) e caracteres não alfanuméricos (permitidos: A-Z, a-z, 0-9, `.`, `_`, `-`).
 - `keep_grounded` descarta achados cuja evidência não aparece literalmente no diff na linha especificada.
