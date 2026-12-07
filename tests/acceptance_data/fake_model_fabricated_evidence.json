@@ -1,0 +1,7 @@
+{
+  "responses": {
+    "reviewer": {"findings": [{"file": "src/auth.py", "line": 999, "severity": "high", "claim": "This finding has fabricated evidence", "evidence": "this exact string does not exist in the diff"}], "decision": "continue"},
+    "security": {"findings": [{"file": "nonexistent.py", "line": 1, "severity": "critical", "claim": "Fake file finding", "evidence": "invented code here"}], "decision": "continue"},
+    "adversarial": {"findings": [], "decision": "human_gate"}
+  }
+}

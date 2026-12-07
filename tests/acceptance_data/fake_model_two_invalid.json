@@ -1,0 +1,6 @@
+{
+  "responses": {
+    "reviewer": {"invalid_field": "this does not match the expected schema"},
+    "security": {"also_invalid": true}
+  }
+}

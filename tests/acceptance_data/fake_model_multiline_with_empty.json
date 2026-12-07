@@ -1,0 +1,6 @@
+{
+  "responses": {
+    "reviewer": {"findings": [{"file": "src/example.py", "line": 2, "severity": "high", "claim": "Multi-line with empty line in middle", "evidence": "print(\"hello\")\n\n    print(\"world\")"}], "decision": "continue"},
+    "security": {"findings": [], "decision": "human_gate"}
+  }
+}

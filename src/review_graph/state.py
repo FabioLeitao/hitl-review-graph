@@ -1,5 +1,9 @@
 """Typed state for the review graph."""
 
+from __future__ import annotations
+
+import functools
+import re
 from dataclasses import dataclass, field
 from typing import Literal
 
@@ -30,18 +34,25 @@ class Diff:
     """A parsed diff with helper for evidence checking."""
 
     content: str
-    _file_hunks: dict[str, list[tuple[int, str]]] = field(init=False, repr=False)
 
-    def __post_init__(self):
-        object.__setattr__(self, "_file_hunks", self._parse())
+    @functools.cached_property
+    def _file_hunks(self) -> dict[str, list[tuple[int, str]]]:
+        """Parse diff into file -> list of (line_number, line_content).
 
-    def _parse(self) -> dict[str, list[tuple[int, str]]]:
-        """Parse diff into file -> list of (line_number, line_content)."""
+        Splits only on '\n' (not splitlines) to preserve form feed and other
+        characters within lines, per G2.
+        """
         hunks: dict[str, list[tuple[int, str]]] = {}
         current_file: str | None = None
         current_line = 0
 
-        for line in self.content.splitlines(keepends=True):
+        # Split only on '\n', keeping the delimiter
+        lines = self.content.split("\n")
+        for i, line in enumerate(lines):
+            # Add back the '\n' except for the last line if it doesn't end with '\n'
+            if i < len(lines) - 1 or self.content.endswith("\n"):
+                line = line + "\n"
+
             if line.startswith("+++ ") and not line.startswith("+++ /dev/null"):
                 current_file = line[4:].strip()
                 if current_file.startswith("b/"):
@@ -50,8 +61,6 @@ class Diff:
                 current_line = 0
             elif line.startswith("@@ "):
                 # Parse hunk header: @@ -old_start,old_count +new_start,new_count @@
-                import re
-
                 match = re.match(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@", line)
                 if match and current_file:
                     current_line = int(match.group(1))
@@ -60,57 +69,135 @@ class Diff:
                 if line.startswith(("+", " ")):
                     hunks[current_file].append((current_line, line[1:].rstrip("\n")))
                     current_line += 1
-                elif line.startswith("-"):
-                    # Removed line doesn't advance new file line number
-                    pass
+                # Removed lines (-) don't advance new file line number
 
         return hunks
 
     def contains(self, file: str, evidence: str, line: int | None = None) -> bool:
         """Check if evidence is a literal excerpt of the diff for the given file.
 
-        Args:
-            file: The file path to search in.
-            evidence: The evidence string to find. Must be at least 2 characters.
-            line: Optional line number to restrict the search. If provided, evidence
-                  must be found at exactly this line number.
-
-        Returns:
-            True if evidence is found as a contiguous substring in the diff lines
-            for the given file (and at the given line if specified).
+        Implements G1-G6 from the design spec (Regra de Evidência):
+        - G1: Evidence must have at least 2 non-whitespace characters after strip()
+        - G2: Split evidence only on '\n' (not splitlines)
+        - G3: Single-line evidence: substring of diff line, with token boundary (G5)
+        - G4: Multi-line evidence: first=suffix, middle=exact, last=prefix; empty lines exact
+        - G5: Token boundary - word chars at edges must not be adjacent to word chars in diff
+        - G6: Line number is where evidence starts
         """
         if file not in self._file_hunks:
             return False
-        if len(evidence) < 2:
+
+        # G1: Minimum content after strip
+        if len(evidence.strip()) < 2:
             return False
 
-        # Handle multi-line evidence by splitting and searching across consecutive lines
-        evidence_lines = evidence.splitlines()
+        # G2: Split only on '\n'
+        evidence_lines = evidence.split("\n")
+        # Remove trailing empty line from split if evidence ends with '\n'
+        if evidence_lines and evidence_lines[-1] == "" and evidence.endswith("\n"):
+            evidence_lines = evidence_lines[:-1]
+
+        hunks = self._file_hunks[file]
+
         if len(evidence_lines) == 1:
-            # Single-line evidence: search within individual lines
-            for line_num, line_content in self._file_hunks[file]:
+            # G3: Single-line evidence
+            ev = evidence_lines[0]
+            for line_num, line_content in hunks:
                 if line is not None and line_num != line:
                     continue
-                if evidence in line_content:
+                if self._single_line_match(ev, line_content):
                     return True
             return False
         else:
-            # Multi-line evidence: search across consecutive lines
-            for i, (line_num, _line_content) in enumerate(self._file_hunks[file]):
+            # G4: Multi-line evidence
+            for i, (line_num, _line_content) in enumerate(hunks):
                 if line is not None and line_num != line:
                     continue
-                # Check if the sequence of lines matches starting from this position
-                if i + len(evidence_lines) > len(self._file_hunks[file]):
+                if i + len(evidence_lines) > len(hunks):
                     continue
                 match = True
                 for j, ev_line in enumerate(evidence_lines):
-                    _, candidate_line = self._file_hunks[file][i + j]
-                    if ev_line not in candidate_line:
-                        match = False
-                        break
+                    _, candidate_line = hunks[i + j]
+                    if j == 0:
+                        # First line: suffix match (endswith), but empty line matches exactly
+                        if ev_line.strip() == "":
+                            if candidate_line != ev_line:
+                                match = False
+                                break
+                        elif not candidate_line.endswith(ev_line):
+                            match = False
+                            break
+                        # G5: Token boundary at start of first line
+                        if ev_line and self._is_word_char(ev_line[0]):
+                            # Check char before match in candidate
+                            match_start = len(candidate_line) - len(ev_line)
+                            if match_start > 0 and self._is_word_char(
+                                candidate_line[match_start - 1]
+                            ):
+                                match = False
+                                break
+                    elif j == len(evidence_lines) - 1:
+                        # Last line: prefix match (startswith), but empty line matches exactly
+                        if ev_line.strip() == "":
+                            if candidate_line != ev_line:
+                                match = False
+                                break
+                        elif not candidate_line.startswith(ev_line):
+                            match = False
+                            break
+                        # G5: Token boundary at end of last line
+                        if ev_line and self._is_word_char(ev_line[-1]):
+                            # Check char after match in candidate
+                            if len(ev_line) < len(candidate_line) and self._is_word_char(
+                                candidate_line[len(ev_line)]
+                            ):
+                                match = False
+                                break
+                    else:
+                        # Middle lines: exact match
+                        if ev_line == "":
+                            # Empty line must match exactly
+                            if candidate_line != "":
+                                match = False
+                                break
+                        elif ev_line != candidate_line:
+                            match = False
+                            break
                 if match:
                     return True
             return False
+
+    def _is_word_char(self, c: str) -> bool:
+        """Check if character is a word character (alphanumeric or underscore)."""
+        return c.isalnum() or c == "_"
+
+    def _single_line_match(self, evidence: str, line_content: str) -> bool:
+        """Check if single-line evidence matches with token boundary (G3 + G5)."""
+        # Find all occurrences of evidence in line_content
+        start = 0
+        while True:
+            idx = line_content.find(evidence, start)
+            if idx == -1:
+                return False
+            # G5: Token boundary check
+            # Check char before
+            if (
+                idx > 0
+                and self._is_word_char(evidence[0])
+                and self._is_word_char(line_content[idx - 1])
+            ):
+                start = idx + 1
+                continue
+            # Check char after
+            end_idx = idx + len(evidence)
+            if (
+                end_idx < len(line_content)
+                and self._is_word_char(evidence[-1])
+                and self._is_word_char(line_content[end_idx])
+            ):
+                start = idx + 1
+                continue
+            return True
 
 
 @dataclass
@@ -124,10 +211,6 @@ class ReviewState:
     metrics: dict[str, dict] = field(default_factory=dict)  # node -> {attempts, latency_ms, tokens}
     human_decision: Literal["approve", "reject"] | None = None
     report: str | None = None
-
-    # LangGraph checkpoint fields
-    __checkpoint_ns: str = field(default="", init=False, repr=False)
-    __checkpoint_id: str | None = field(default=None, init=False, repr=False)
 
 
 def keep_grounded(findings: list[Finding], diff: Diff) -> list[Finding]:

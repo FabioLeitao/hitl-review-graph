@@ -1,0 +1,189 @@
+"""Shared model-node validation and retry logic."""
+
+from __future__ import annotations
+
+import asyncio
+import sys
+import time
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from review_graph.model import Provider
+from review_graph.state import Finding, keep_grounded
+
+MAX_ATTEMPTS = 2
+
+
+class FindingModel(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    file: str = Field(min_length=1)
+    line: int = Field(ge=1)
+    severity: Literal["low", "medium", "high", "critical"]
+    claim: str = Field(min_length=1)
+    evidence: str = Field(min_length=1)
+
+
+class NodeResponse(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    findings: list[FindingModel]
+    decision: str | None = None
+
+
+@dataclass(frozen=True)
+class NodeOutcome:
+    status: Literal["ok", "inconclusive"]
+    findings: list[FindingModel]
+    attempts: int
+    latency_ms: int
+    error: str | None
+
+
+def read_diff_hunk_mcp(diff_path: str, file: str, line: int) -> str | None:
+    """Call the MCP server's read_diff_hunk tool via stdio client."""
+    return asyncio.run(_call_mcp_read_diff_hunk(diff_path, file, line))
+
+
+class McpCallError(Exception):
+    """The MCP tool returned isError or did not answer in time."""
+
+
+async def _call_mcp_read_diff_hunk(diff_path: str, file: str, line: int) -> str | None:
+    """Call the MCP server's read_diff_hunk tool via stdio client.
+
+    Returns the hunk text, or None if not found. Raises McpCallError when the
+    tool reports isError or times out.
+    """
+    from mcp import ClientSession, StdioServerParameters
+    from mcp.client.stdio import stdio_client
+
+    params = StdioServerParameters(
+        command=sys.executable,
+        args=["-m", "review_graph.mcp_server", "--diff", diff_path],
+    )
+
+    error: str | None = None
+    text: str | None = None
+    try:
+        async with stdio_client(params) as (read, write):
+            async with ClientSession(read, write) as session:
+                await session.initialize()
+                try:
+                    result = await asyncio.wait_for(
+                        session.call_tool("read_diff_hunk", {"file": file, "line": line}),
+                        timeout=30.0,
+                    )
+                except TimeoutError:
+                    error = "read_diff_hunk timed out"
+                else:
+                    if result.isError:
+                        error = "read_diff_hunk returned an error"
+                    elif result.content:
+                        text = "".join(getattr(c, "text", "") for c in result.content)
+    except BaseExceptionGroup as eg:
+        # anyio wraps failures inside the client context in an ExceptionGroup.
+        raise McpCallError(f"read_diff_hunk failed: {type(eg.exceptions[0]).__name__}") from None
+    if error is not None:
+        raise McpCallError(error)
+    return text
+
+
+def call_node_model(
+    node: str,
+    prompt: str,
+    model: Provider,
+    clock: Callable[[], float] = time.perf_counter,
+) -> NodeOutcome:
+    """Call a provider at most twice and validate each response."""
+    total_latency = 0.0
+    error: str | None = None
+    for attempt in range(1, MAX_ATTEMPTS + 1):
+        started = clock()
+        try:
+            response = model(node, prompt)
+            outcome = NodeResponse.model_validate_json(response)
+            total_latency += (clock() - started) * 1000
+            return NodeOutcome(
+                status="ok",
+                findings=outcome.findings,
+                attempts=attempt,
+                latency_ms=round(total_latency),
+                error=None,
+            )
+        except Exception as exc:
+            total_latency += (clock() - started) * 1000
+            error = str(exc)
+
+    return NodeOutcome(
+        status="inconclusive",
+        findings=[],
+        attempts=MAX_ATTEMPTS,
+        latency_ms=round(total_latency),
+        error=error,
+    )
+
+
+def make_model_node(
+    name: str, model: Provider | None, diff_path: str | None = None
+) -> Callable[[Any], dict]:
+    """Build a graph node backed by an optional model provider."""
+    if model is None:
+        return lambda state: {}
+
+    def node(state: Any) -> dict:
+        diff = state.diff
+        mcp_tool_calls = []
+
+        # Build prompt for all model calls
+        prompt = (
+            f"You are the {name} reviewer. Return JSON matching this schema: "
+            f"{NodeResponse.model_json_schema()}\n\nDiff:\n{diff.content}"
+        )
+
+        # Call the model
+        outcome = call_node_model(name, prompt, model)
+        findings = [Finding(**finding.model_dump()) for finding in outcome.findings]
+
+        # For reviewer node, fetch evidence through MCP for each finding
+        if name == "reviewer" and diff_path:
+            for finding in outcome.findings:
+                try:
+                    mcp_result = read_diff_hunk_mcp(diff_path, finding.file, finding.line)
+                    result_status = "found" if mcp_result else "not_found"
+                except McpCallError:
+                    result_status = "error"
+                mcp_tool_calls.append(
+                    {
+                        "tool": "read_diff_hunk",
+                        "file": finding.file,
+                        "line": finding.line,
+                        "result": result_status,
+                    }
+                )
+
+        kept = keep_grounded(findings, diff)
+        decisions = {**state.decisions, name: outcome.status}
+        metrics = {
+            **state.metrics,
+            name: {
+                "attempts": outcome.attempts,
+                "latency_ms": outcome.latency_ms,
+                "tokens": None,
+                "kept": len(kept),
+                "dropped": len(outcome.findings) - len(kept),
+            },
+        }
+        result = {
+            "findings": state.findings + kept,
+            "decisions": decisions,
+            "metrics": metrics,
+        }
+        if mcp_tool_calls:
+            result["mcp_tool_calls"] = mcp_tool_calls
+        return result
+
+    return node
