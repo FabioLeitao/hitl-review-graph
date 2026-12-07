@@ -84,7 +84,7 @@ class Diff:
         # Handle multi-line evidence by splitting and searching across consecutive lines
         evidence_lines = evidence.splitlines()
         if len(evidence_lines) == 1:
-            # Single-line evidence: search within individual lines
+            # Single-line evidence: contiguous substring of one line (design 4.md, Regra de Evidência)
             for line_num, line_content in self._file_hunks[file]:
                 if line is not None and line_num != line:
                     continue

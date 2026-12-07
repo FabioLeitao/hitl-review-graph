@@ -619,3 +619,90 @@ def hello():
             cwd=Path(__file__).parent.parent,
         )
         assert "Traceback" not in result.stderr, "Should not have traceback in error output"
+
+
+class TestThreadIdValidation:
+    """Tests for thread_id validation (S5)."""
+
+    def test_valid_thread_id(self, tmp_path: Path):
+        """Valid thread_id should be accepted."""
+        from review_graph.cli import validate_thread_id
+
+        # Should not raise
+        validate_thread_id("valid-thread")
+        validate_thread_id("valid.thread")
+        validate_thread_id("valid_thread")
+        validate_thread_id("thread123")
+        validate_thread_id("a")
+
+    def test_invalid_thread_id_contains_double_dot(self, tmp_path: Path):
+        """Thread ID containing '..' should be rejected with exit 2."""
+        result = subprocess.run(
+            [
+                "uv",
+                "run",
+                "python",
+                "src/review_graph/cli.py",
+                "run",
+                str(tmp_path / "test.diff"),
+                "--thread",
+                "../../x",
+                "--checkpoint-dir",
+                str(tmp_path / "checkpoints"),
+            ],
+            capture_output=True,
+            text=True,
+            cwd=Path(__file__).parent.parent,
+        )
+        assert result.returncode == 2, f"Expected exit 2, got {result.returncode}"
+        assert "review: invalid thread_id" in result.stderr
+        assert ".." in result.stderr
+
+    def test_invalid_thread_id_special_chars(self, tmp_path: Path):
+        """Thread ID with special characters should be rejected."""
+        result = subprocess.run(
+            [
+                "uv",
+                "run",
+                "python",
+                "src/review_graph/cli.py",
+                "run",
+                str(tmp_path / "test.diff"),
+                "--thread",
+                "invalid@thread",
+                "--checkpoint-dir",
+                str(tmp_path / "checkpoints"),
+            ],
+            capture_output=True,
+            text=True,
+            cwd=Path(__file__).parent.parent,
+        )
+        assert result.returncode == 2
+        assert "review: invalid thread_id" in result.stderr
+
+    def test_thread_id_validation_before_checkpoint_access(self, tmp_path: Path):
+        """Thread ID validation should happen before touching checkpoints/reports."""
+        # Create a thread with invalid name - should fail before creating any files
+        result = subprocess.run(
+            [
+                "uv",
+                "run",
+                "python",
+                "src/review_graph/cli.py",
+                "run",
+                str(tmp_path / "test.diff"),
+                "--thread",
+                "../../x",
+                "--checkpoint-dir",
+                str(tmp_path / "checkpoints"),
+                "--reports-dir",
+                str(tmp_path / "reports"),
+            ],
+            capture_output=True,
+            text=True,
+            cwd=Path(__file__).parent.parent,
+        )
+        assert result.returncode == 2
+        # Should not have created checkpoint or report directories
+        assert not (tmp_path / "checkpoints").exists()
+        assert not (tmp_path / "reports").exists()

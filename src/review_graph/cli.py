@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
 from pathlib import Path
 from typing import Any, cast
@@ -49,6 +50,23 @@ def resolve_reports_dir(reports_dir: str | None) -> str:
         reports_path = get_reports_dir()
     reports_path.mkdir(parents=True, exist_ok=True)
     return str(reports_path)
+
+
+THREAD_ID_PATTERN = re.compile(r"^[A-Za-z0-9._-]+$")
+
+
+def validate_thread_id(thread_id: str) -> None:
+    """Validate thread_id format.
+
+    Must match [A-Za-z0-9._-]+ and must not contain '..'.
+
+    Raises:
+        ValueError: If thread_id is invalid.
+    """
+    if not THREAD_ID_PATTERN.fullmatch(thread_id):
+        raise ValueError(f"invalid thread_id: {thread_id!r} (allowed: A-Za-z0-9._-)")
+    if ".." in thread_id:
+        raise ValueError(f"invalid thread_id: {thread_id!r} (must not contain '..')")
 
 
 def write_telemetry(reports_path: str, thread_id: str, telemetry: dict) -> None:
@@ -220,6 +238,15 @@ def main() -> int:
     stats_parser.add_argument("--reports-dir", help="Override reports directory")
 
     args = parser.parse_args()
+
+    # Validate thread_id for all commands that use it
+    thread_id = getattr(args, "thread", None)
+    if thread_id is not None:
+        try:
+            validate_thread_id(thread_id)
+        except ValueError as exc:
+            sys.stderr.write(f"review: {exc}\n")
+            return 2
 
     if args.command == "run":
         try:

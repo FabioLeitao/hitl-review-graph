@@ -8,6 +8,7 @@ import urllib.error
 import urllib.request
 from collections.abc import Callable
 from pathlib import Path
+from urllib.parse import urlparse
 
 type Provider = Callable[[str, str], str]
 
@@ -16,6 +17,25 @@ class ProviderError(Exception):
     """Error raised by a provider when the call fails."""
 
     pass
+
+
+class NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Redirect handler that refuses all redirects."""
+
+    def http_error_302(self, req, fp, code, msg, headers):
+        raise ProviderError("redirect refused")
+
+    def http_error_301(self, req, fp, code, msg, headers):
+        raise ProviderError("redirect refused")
+
+    def http_error_303(self, req, fp, code, msg, headers):
+        raise ProviderError("redirect refused")
+
+    def http_error_307(self, req, fp, code, msg, headers):
+        raise ProviderError("redirect refused")
+
+    def http_error_308(self, req, fp, code, msg, headers):
+        raise ProviderError("redirect refused")
 
 
 class FakeProvider:
@@ -45,6 +65,8 @@ class OpenAIProvider:
         self.api_key = api_key
         self.model = model
         self.spec = spec
+        # Build opener that refuses redirects
+        self._opener = urllib.request.build_opener(NoRedirectHandler)
 
     def __call__(self, node: str, prompt: str) -> str:
         del node
@@ -62,7 +84,7 @@ class OpenAIProvider:
 
         req = urllib.request.Request(url, data=body, headers=headers, method="POST")
         try:
-            with urllib.request.urlopen(req, timeout=60) as resp:
+            with self._opener.open(req, timeout=60) as resp:
                 if resp.status >= 400:
                     resp.read()  # consume body to avoid resource warning
                     raise ProviderError(f"HTTP {resp.status}")
@@ -72,12 +94,17 @@ class OpenAIProvider:
             raise ProviderError(f"HTTP {e.code}") from None
         except urllib.error.URLError:
             raise ProviderError("network error") from None
+        except ProviderError:
+            raise  # Re-raise ProviderError (e.g., redirect refused) without wrapping
         except Exception as e:
             raise ProviderError(f"unexpected error: {type(e).__name__}") from None
 
         try:
             data = json.loads(body)
-            return data["choices"][0]["message"]["content"]
+            content = data["choices"][0]["message"]["content"]
+            if content is None:
+                raise ProviderError("null content in response")
+            return content
         except (KeyError, IndexError, json.JSONDecodeError) as e:
             raise ProviderError(f"invalid response format: {e}") from None
 
@@ -98,6 +125,16 @@ def load_provider(spec: str) -> Provider:
         base_url = os.environ.get("REVIEW_BASE_URL")
         if not base_url:
             raise ValueError("REVIEW_BASE_URL is not set")
+
+        # Validate base_url: reject http:// unless host is localhost or 127.0.0.1
+        parsed = urlparse(base_url)
+        if parsed.scheme == "http":
+            host = parsed.hostname or ""
+            if host not in ("127.0.0.1", "localhost"):
+                raise ValueError(
+                    f"REVIEW_BASE_URL uses insecure http://; only 127.0.0.1 or localhost allowed (got {host})"
+                )
+
         api_key = os.environ.get("REVIEW_API_KEY")
         if not api_key:
             raise ValueError("REVIEW_API_KEY is not set")

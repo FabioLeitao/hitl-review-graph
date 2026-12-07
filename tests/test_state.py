@@ -314,6 +314,69 @@ index 123..456 100644
         # (the diff has no blank line at position 3 - it has 'print("world")' there)
         assert keep_grounded(findings, diff) == []
 
+    def test_keep_grounded_exact_match_after_strip(self):
+        """Evidence must match the diff line exactly after stripping whitespace.
+
+        'x = 1' should NOT match '    x = 10' even though both strip to 'x = 1' vs 'x = 10'.
+        Uses multi-line evidence to trigger the fixed comparison logic.
+        """
+        diff_content = """diff --git a/src/example.py b/src/example.py
+index 123..456 100644
+--- a/src/example.py
++++ b/src/example.py
+@@ -1,3 +1,3 @@
+ def f():
+     x = 10
+     return 1
+"""
+        diff = Diff(content=diff_content)
+        findings = [
+            Finding(
+                file="src/example.py",
+                line=2,
+                severity="high",
+                claim="Assignment mismatch",
+                evidence="x = 1\nreturn 1",  # Multi-line evidence triggers exact comparison
+            ),
+        ]
+
+        from review_graph.state import keep_grounded
+
+        grounded = keep_grounded(findings, diff)
+        assert len(grounded) == 0, f"Finding should be dropped, got: {grounded}"
+
+    def test_keep_grounded_exact_match_with_whitespace(self):
+        """Evidence with leading/trailing whitespace should match exact diff content after strip.
+
+        Uses multi-line evidence to trigger the fixed comparison logic.
+        """
+        diff_content = """diff --git a/src/example.py b/src/example.py
+index 123..456 100644
+--- a/src/example.py
++++ b/src/example.py
+@@ -1,3 +1,3 @@
+ def f():
+     x = 1
+     return 1
+"""
+        diff = Diff(content=diff_content)
+        # Evidence with extra leading/trailing spaces - after strip both become "x = 1"
+        findings = [
+            Finding(
+                file="src/example.py",
+                line=2,
+                severity="high",
+                claim="Assignment with extra spaces",
+                evidence="    x = 1    \nreturn 1",  # Multi-line evidence triggers exact comparison after strip
+            ),
+        ]
+
+        from review_graph.state import keep_grounded
+
+        grounded = keep_grounded(findings, diff)
+        assert len(grounded) == 1
+        assert grounded[0].evidence == "    x = 1    \nreturn 1"
+
 
 class TestReviewState:
     """Tests for ReviewState."""

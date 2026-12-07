@@ -181,16 +181,6 @@ index 123..456 100644
 class TestInvalidModelResponse:
     """Tests for handling invalid model responses."""
 
-    def test_invalid_schema_counts_as_attempt(self):
-        """Invalid model response should count as an attempt."""
-        from review_graph.graph import validate_response
-
-        # Invalid response - missing required field
-        invalid_response = {"findings": "not a list"}
-
-        is_valid, error = validate_response(invalid_response)
-        assert is_valid is False
-
     def test_two_invalid_attempts_registers_inconclusive(self):
         """After 2 invalid attempts, node should register inconclusive and continue."""
         # This test verifies the max-attempts logic in nodes

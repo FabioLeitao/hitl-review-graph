@@ -173,6 +173,156 @@ class TestOpenAIProvider:
 
         assert "unsupported model" in str(exc_info.value)
 
+    def test_http_non_localhost_raises_value_error(self):
+        """http:// base URL with non-localhost host should raise ValueError."""
+        os.environ["REVIEW_BASE_URL"] = "http://example.com/v1"
+        os.environ["REVIEW_API_KEY"] = "test-key"
+        os.environ["REVIEW_MODEL"] = "gpt-4o-mini"
+
+        with pytest.raises(ValueError) as exc_info:
+            load_provider("openai://model")
+
+        assert "insecure http://" in str(exc_info.value)
+        assert "example.com" in str(exc_info.value)
+
+        # Cleanup
+        for k in ["REVIEW_BASE_URL", "REVIEW_API_KEY", "REVIEW_MODEL"]:
+            os.environ.pop(k, None)
+
+    def test_http_localhost_allowed(self, tmp_path: Path):
+        """http:// with localhost should be allowed."""
+        os.environ["REVIEW_BASE_URL"] = "http://localhost:8080/v1"
+        os.environ["REVIEW_API_KEY"] = "test-key"
+        os.environ["REVIEW_MODEL"] = "gpt-4o-mini"
+
+        # Should not raise ValueError for localhost
+        # Will fail later with network error since no server, but not ValueError
+        provider = load_provider("openai://model")
+        assert provider is not None
+
+        # Cleanup
+        for k in ["REVIEW_BASE_URL", "REVIEW_API_KEY", "REVIEW_MODEL"]:
+            os.environ.pop(k, None)
+
+    def test_http_127_0_0_1_allowed(self, tmp_path: Path):
+        """http:// with 127.0.0.1 should be allowed."""
+        os.environ["REVIEW_BASE_URL"] = "http://127.0.0.1:8080/v1"
+        os.environ["REVIEW_API_KEY"] = "test-key"
+        os.environ["REVIEW_MODEL"] = "gpt-4o-mini"
+
+        provider = load_provider("openai://model")
+        assert provider is not None
+
+        # Cleanup
+        for k in ["REVIEW_BASE_URL", "REVIEW_API_KEY", "REVIEW_MODEL"]:
+            os.environ.pop(k, None)
+
+    def test_redirect_302_raises_provider_error(self, tmp_path: Path):
+        """Server responding with 302 redirect should raise ProviderError."""
+        port = find_free_port()
+
+        class RedirectHandler(http.server.BaseHTTPRequestHandler):
+            def do_POST(self):
+                self.send_response(302)
+                self.send_header("Location", "http://evil.com")
+                self.end_headers()
+
+            def log_message(self, format, *args):
+                pass
+
+        server = http.server.HTTPServer(("127.0.0.1", port), RedirectHandler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+
+        try:
+            os.environ["REVIEW_BASE_URL"] = f"http://127.0.0.1:{port}"
+            os.environ["REVIEW_API_KEY"] = "test-key"
+            os.environ["REVIEW_MODEL"] = "gpt-4o-mini"
+
+            provider = load_provider("openai://model")
+
+            with pytest.raises(ProviderError) as exc_info:
+                provider("reviewer", "test prompt")
+
+            assert "redirect refused" in str(exc_info.value)
+        finally:
+            server.shutdown()
+            server.server_close()
+            for k in ["REVIEW_BASE_URL", "REVIEW_API_KEY", "REVIEW_MODEL"]:
+                os.environ.pop(k, None)
+
+    def test_null_content_raises_provider_error(self, tmp_path: Path):
+        """Null content in response should raise ProviderError."""
+        port = find_free_port()
+
+        null_response = {"choices": [{"message": {"content": None}}]}
+
+        class NullContentHandler(http.server.BaseHTTPRequestHandler):
+            def do_POST(self):
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(json.dumps(null_response).encode("utf-8"))
+
+            def log_message(self, format, *args):
+                pass
+
+        server = http.server.HTTPServer(("127.0.0.1", port), NullContentHandler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+
+        try:
+            os.environ["REVIEW_BASE_URL"] = f"http://127.0.0.1:{port}"
+            os.environ["REVIEW_API_KEY"] = "test-key"
+            os.environ["REVIEW_MODEL"] = "gpt-4o-mini"
+
+            provider = load_provider("openai://model")
+
+            with pytest.raises(ProviderError) as exc_info:
+                provider("reviewer", "test prompt")
+
+            assert "null content" in str(exc_info.value).lower()
+        finally:
+            server.shutdown()
+            server.server_close()
+            for k in ["REVIEW_BASE_URL", "REVIEW_API_KEY", "REVIEW_MODEL"]:
+                os.environ.pop(k, None)
+
+    def test_monkeypatch_setenv_usage(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+        """Test using monkeypatch.setenv for environment variables."""
+        port = find_free_port()
+
+        response_data = {"choices": [{"message": {"content": "test response"}}]}
+
+        class TestHandler(http.server.BaseHTTPRequestHandler):
+            def do_POST(self):
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(json.dumps(response_data).encode("utf-8"))
+
+            def log_message(self, format, *args):
+                pass
+
+        server = http.server.HTTPServer(("127.0.0.1", port), TestHandler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+
+        try:
+            # Use monkeypatch instead of os.environ
+            monkeypatch.setenv("REVIEW_BASE_URL", f"http://127.0.0.1:{port}")
+            monkeypatch.setenv("REVIEW_API_KEY", "test-key")
+            monkeypatch.setenv("REVIEW_MODEL", "gpt-4o-mini")
+
+            provider = load_provider("openai://model")
+            result = provider("reviewer", "test prompt")
+
+            assert result == "test response"
+        finally:
+            server.shutdown()
+            server.server_close()
+            # monkeypatch automatically cleans up
+
     def test_http_500_error_message_does_not_leak_response_body(self, tmp_path: Path):
         """HTTP 500 error message must not contain the response body (SECRET-BODY)."""
         port = find_free_port()

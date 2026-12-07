@@ -41,7 +41,6 @@ __all__ = [
     "ReviewState",
     "create_review_graph",
     "SqliteSaver",
-    "validate_response",
 ]
 
 
@@ -158,53 +157,3 @@ def write_report_node(state: ReviewState) -> ReviewState:
 
     state.report = "\n".join(report_lines)
     return state
-
-
-def validate_response(response: dict) -> tuple[bool, str | None]:
-    """Validate the model response against the expected schema.
-
-    Expected schema:
-    {
-        "findings": [{"file": "str", "line": int, "severity": "low|medium|high|critical",
-                      "claim": "str", "evidence": "str"}, ...]
-    }
-
-    Returns:
-        (is_valid, error_message)
-    """
-    if not isinstance(response, dict):
-        return False, "Response must be a dictionary"
-
-    if "findings" not in response:
-        return False, "Response must contain 'findings' key"
-
-    findings = response.get("findings")
-    if not isinstance(findings, list):
-        return False, "'findings' must be a list"
-
-    for i, finding in enumerate(findings):
-        if not isinstance(finding, dict):
-            return False, f"Finding {i} must be a dictionary"
-
-        required_fields = {"file", "line", "severity", "claim", "evidence"}
-        missing = required_fields - set(finding.keys())
-        if missing:
-            return False, f"Finding {i} missing required fields: {missing}"
-
-        if not isinstance(finding.get("file"), str) or not finding.get("file"):
-            return False, f"Finding {i}: 'file' must be a non-empty string"
-
-        line_val = finding.get("line")
-        if not isinstance(line_val, int) or line_val < 1:
-            return False, f"Finding {i}: 'line' must be an integer >= 1"
-
-        if finding.get("severity") not in {"low", "medium", "high", "critical"}:
-            return False, f"Finding {i}: 'severity' must be one of low, medium, high, critical"
-
-        if not isinstance(finding.get("claim"), str) or not finding.get("claim"):
-            return False, f"Finding {i}: 'claim' must be a non-empty string"
-
-        if not isinstance(finding.get("evidence"), str) or not finding.get("evidence"):
-            return False, f"Finding {i}: 'evidence' must be a non-empty string"
-
-    return True, None
