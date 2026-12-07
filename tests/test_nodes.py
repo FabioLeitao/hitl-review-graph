@@ -87,9 +87,7 @@ def test_D4_B3_5_latency_uses_injected_clock():
 
 
 def test_D4_B3_6_schema_allows_extra_keys_but_requires_findings():
-    valid = NodeResponse.model_validate(
-        {"findings": [], "decision": "x", "extra": 1}
-    )
+    valid = NodeResponse.model_validate({"findings": [], "decision": "x", "extra": 1})
 
     assert valid.findings == []
     with pytest.raises(ValidationError):
@@ -101,14 +99,17 @@ def test_D4_B3_7_model_node_drops_ungrounded_findings():
         "State",
         (),
         {
-            "diff": Diff("diff --git a/src/app.py b/src/app.py\n"
-                         "+++ b/src/app.py\n@@ -1 +1 @@\n"
-                         "+safe change\n"),
+            "diff": Diff(
+                "diff --git a/src/app.py b/src/app.py\n"
+                "+++ b/src/app.py\n@@ -1 +1 @@\n"
+                "+safe change\n"
+            ),
             "findings": [],
             "decisions": {},
             "metrics": {},
         },
     )()
+
     def model(node, prompt):
         return json.dumps({"findings": [VALID_FINDING]})
 

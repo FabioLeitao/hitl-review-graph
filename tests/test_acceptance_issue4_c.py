@@ -238,30 +238,44 @@ class TestC1McpReadDiffHunk:
 
         # Create a model fixture that returns a finding matching the diff (src/b.py line 2)
         fixture = tmp_path / "mcp_model.json"
-        fixture.write_text(json.dumps({
-            "responses": {
-                "reviewer": {
-                    "findings": [
-                        {"file": "src/b.py", "line": 2, "severity": "high",
-                         "claim": "Test finding", "evidence": "beta_marker = 2"}
-                    ],
-                    "decision": "continue"
+        fixture.write_text(
+            json.dumps(
+                {
+                    "responses": {
+                        "reviewer": {
+                            "findings": [
+                                {
+                                    "file": "src/b.py",
+                                    "line": 2,
+                                    "severity": "high",
+                                    "claim": "Test finding",
+                                    "evidence": "beta_marker = 2",
+                                }
+                            ],
+                            "decision": "continue",
+                        }
+                    }
                 }
-            }
-        }))
+            )
+        )
 
         result, ckpt, reports = run_review(tmp_path, "mcp-run", fixture)
         assert result.stdout.splitlines()[-1] == "paused at human_gate: thread mcp-run"
         # Verify the graph actually called the MCP tool (recorded in telemetry/state)
         telemetry_path = reports / "mcp-run.jsonl"
         assert telemetry_path.exists(), "Telemetry file should exist"
-        events = [json.loads(line) for line in telemetry_path.read_text().splitlines() if line.strip()]
+        events = [
+            json.loads(line) for line in telemetry_path.read_text().splitlines() if line.strip()
+        ]
         # Look for MCP tool call recording in reviewer node
         mcp_calls = [e for e in events if e.get("node") == "reviewer" and e.get("mcp_tool_calls")]
         assert mcp_calls, "Reviewer node should have recorded MCP tool calls in telemetry"
         # Verify the tool call details
         calls = mcp_calls[0]["mcp_tool_calls"]
-        assert any(c["tool"] == "read_diff_hunk" and c["file"] == "src/b.py" and c["line"] == 2 for c in calls)
+        assert any(
+            c["tool"] == "read_diff_hunk" and c["file"] == "src/b.py" and c["line"] == 2
+            for c in calls
+        )
 
 
 # ---------------------------------------------------------------- C2 (stats)

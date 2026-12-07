@@ -33,7 +33,15 @@ class ReviewState:
     mcp_tool_calls: list = field(default_factory=list)
 
 
-__all__ = ["Finding", "Diff", "keep_grounded", "ReviewState", "create_review_graph", "SqliteSaver", "validate_response"]
+__all__ = [
+    "Finding",
+    "Diff",
+    "keep_grounded",
+    "ReviewState",
+    "create_review_graph",
+    "SqliteSaver",
+    "validate_response",
+]
 
 
 def create_review_graph(checkpointer=None, model=None, diff_path: str | None = None) -> StateGraph:
@@ -55,6 +63,7 @@ def create_review_graph(checkpointer=None, model=None, diff_path: str | None = N
         builder.add_node("security", security_node)
         builder.add_node("adversarial", adversarial_node)
     else:
+
         def model_node(name: str):
             provider_node = make_model_node(name, model, diff_path)
 
@@ -108,7 +117,9 @@ def adversarial_node(state: ReviewState) -> ReviewState:
 
 def human_gate_node(state: ReviewState) -> ReviewState:
     """Human-in-the-loop gate - interrupts waiting for approval/rejection."""
-    decision = interrupt({"prompt": "Approve or reject this review?", "options": ["approve", "reject"]})
+    decision = interrupt(
+        {"prompt": "Approve or reject this review?", "options": ["approve", "reject"]}
+    )
     state.human_decision = decision
     return state
 

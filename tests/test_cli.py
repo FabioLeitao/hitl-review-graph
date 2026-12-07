@@ -306,9 +306,20 @@ class TestCliContract:
 
     def test_D4_B2_2_rejects_missing_fake_model(self, tmp_path: Path):
         result = subprocess.run(
-            ["uv", "run", "review", "run", str(tmp_path / "test.diff"),
-             "--thread", "b2-invalid", "--model", f"fake://{tmp_path / 'missing.json'}"],
-            capture_output=True, text=True, cwd=Path(__file__).parent.parent,
+            [
+                "uv",
+                "run",
+                "review",
+                "run",
+                str(tmp_path / "test.diff"),
+                "--thread",
+                "b2-invalid",
+                "--model",
+                f"fake://{tmp_path / 'missing.json'}",
+            ],
+            capture_output=True,
+            text=True,
+            cwd=Path(__file__).parent.parent,
         )
 
         assert result.returncode == 1
@@ -322,10 +333,22 @@ class TestCliContract:
         model_path.write_text(json.dumps({"responses": {}}))
 
         result = subprocess.run(
-            ["uv", "run", "review", "run", str(diff_path),
-             "--thread", "b2-valid", "--model", f"fake://{model_path}",
-             "--checkpoint-dir", str(tmp_path / "checkpoints")],
-            capture_output=True, text=True, cwd=Path(__file__).parent.parent,
+            [
+                "uv",
+                "run",
+                "review",
+                "run",
+                str(diff_path),
+                "--thread",
+                "b2-valid",
+                "--model",
+                f"fake://{model_path}",
+                "--checkpoint-dir",
+                str(tmp_path / "checkpoints"),
+            ],
+            capture_output=True,
+            text=True,
+            cwd=Path(__file__).parent.parent,
         )
 
         assert result.returncode == 0
@@ -422,10 +445,16 @@ def hello():
 
         result = subprocess.run(
             [
-                "uv", "run", "python", "src/review_graph/cli.py",
-                "run", str(diff_path),
-                "--thread", "exit-test-pause",
-                "--checkpoint-dir", str(tmp_path / "checkpoints"),
+                "uv",
+                "run",
+                "python",
+                "src/review_graph/cli.py",
+                "run",
+                str(diff_path),
+                "--thread",
+                "exit-test-pause",
+                "--checkpoint-dir",
+                str(tmp_path / "checkpoints"),
             ],
             capture_output=True,
             text=True,
@@ -448,20 +477,35 @@ def hello():
 
         # First create a checkpoint
         subprocess.run(
-            ["uv", "run", "python", "src/review_graph/cli.py",
-             "run", str(diff_path),
-             "--thread", "exit-test-resume",
-             "--checkpoint-dir", str(tmp_path / "checkpoints")],
+            [
+                "uv",
+                "run",
+                "python",
+                "src/review_graph/cli.py",
+                "run",
+                str(diff_path),
+                "--thread",
+                "exit-test-resume",
+                "--checkpoint-dir",
+                str(tmp_path / "checkpoints"),
+            ],
             capture_output=True,
             cwd=Path(__file__).parent.parent,
         )
 
         # Then resume
         result = subprocess.run(
-            ["uv", "run", "python", "src/review_graph/cli.py",
-             "resume", "exit-test-resume",
-             "--approve",
-             "--checkpoint-dir", str(tmp_path / "checkpoints")],
+            [
+                "uv",
+                "run",
+                "python",
+                "src/review_graph/cli.py",
+                "resume",
+                "exit-test-resume",
+                "--approve",
+                "--checkpoint-dir",
+                str(tmp_path / "checkpoints"),
+            ],
             capture_output=True,
             text=True,
             cwd=Path(__file__).parent.parent,
@@ -471,10 +515,18 @@ def hello():
     def test_exit_1_on_missing_diff_file(self, tmp_path: Path):
         """Exit code 1 when diff file is missing."""
         result = subprocess.run(
-            ["uv", "run", "python", "src/review_graph/cli.py",
-             "run", str(tmp_path / "nonexistent.diff"),
-             "--thread", "exit-test-missing",
-             "--checkpoint-dir", str(tmp_path / "checkpoints")],
+            [
+                "uv",
+                "run",
+                "python",
+                "src/review_graph/cli.py",
+                "run",
+                str(tmp_path / "nonexistent.diff"),
+                "--thread",
+                "exit-test-missing",
+                "--checkpoint-dir",
+                str(tmp_path / "checkpoints"),
+            ],
             capture_output=True,
             text=True,
             cwd=Path(__file__).parent.parent,
@@ -485,9 +537,16 @@ def hello():
     def test_exit_1_on_resume_without_approve_or_reject(self, tmp_path: Path):
         """Exit code 1 when resume is called without --approve or --reject."""
         result = subprocess.run(
-            ["uv", "run", "python", "src/review_graph/cli.py",
-             "resume", "some-thread-id",
-             "--checkpoint-dir", str(tmp_path / "checkpoints")],
+            [
+                "uv",
+                "run",
+                "python",
+                "src/review_graph/cli.py",
+                "resume",
+                "some-thread-id",
+                "--checkpoint-dir",
+                str(tmp_path / "checkpoints"),
+            ],
             capture_output=True,
             text=True,
             cwd=Path(__file__).parent.parent,
@@ -498,9 +557,18 @@ def hello():
     def test_exit_1_on_resume_with_both_decisions(self, tmp_path: Path):
         """Exit code 1 when resume receives both decisions."""
         result = subprocess.run(
-            ["uv", "run", "python", "src/review_graph/cli.py",
-             "resume", "some-thread-id", "--approve", "--reject",
-             "--checkpoint-dir", str(tmp_path / "checkpoints")],
+            [
+                "uv",
+                "run",
+                "python",
+                "src/review_graph/cli.py",
+                "resume",
+                "some-thread-id",
+                "--approve",
+                "--reject",
+                "--checkpoint-dir",
+                str(tmp_path / "checkpoints"),
+            ],
             capture_output=True,
             text=True,
             cwd=Path(__file__).parent.parent,
@@ -511,9 +579,17 @@ def hello():
     def test_exit_1_on_resume_with_unknown_thread(self, tmp_path: Path):
         """Unknown threads produce a concise validation error."""
         result = subprocess.run(
-            ["uv", "run", "python", "src/review_graph/cli.py",
-             "resume", "unknown-thread", "--approve",
-             "--checkpoint-dir", str(tmp_path / "checkpoints")],
+            [
+                "uv",
+                "run",
+                "python",
+                "src/review_graph/cli.py",
+                "resume",
+                "unknown-thread",
+                "--approve",
+                "--checkpoint-dir",
+                str(tmp_path / "checkpoints"),
+            ],
             capture_output=True,
             text=True,
             cwd=Path(__file__).parent.parent,
@@ -525,10 +601,18 @@ def hello():
     def test_no_traceback_on_validation_error(self, tmp_path: Path):
         """Validation errors should have short message, no traceback."""
         result = subprocess.run(
-            ["uv", "run", "python", "src/review_graph/cli.py",
-             "run", str(tmp_path / "nonexistent.diff"),
-             "--thread", "traceback-test",
-             "--checkpoint-dir", str(tmp_path / "checkpoints")],
+            [
+                "uv",
+                "run",
+                "python",
+                "src/review_graph/cli.py",
+                "run",
+                str(tmp_path / "nonexistent.diff"),
+                "--thread",
+                "traceback-test",
+                "--checkpoint-dir",
+                str(tmp_path / "checkpoints"),
+            ],
             capture_output=True,
             text=True,
             cwd=Path(__file__).parent.parent,

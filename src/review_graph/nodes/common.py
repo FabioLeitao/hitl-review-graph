@@ -102,7 +102,9 @@ def call_node_model(
     )
 
 
-def make_model_node(name: str, model: Provider | None, diff_path: str | None = None) -> Callable[[Any], dict]:
+def make_model_node(
+    name: str, model: Provider | None, diff_path: str | None = None
+) -> Callable[[Any], dict]:
     """Build a graph node backed by an optional model provider."""
     if model is None:
         return lambda state: {}
@@ -125,12 +127,14 @@ def make_model_node(name: str, model: Provider | None, diff_path: str | None = N
         if name == "reviewer" and diff_path:
             for finding in outcome.findings:
                 hunk = read_diff_hunk_mcp(diff_path, finding.file, finding.line)
-                mcp_tool_calls.append({
-                    "tool": "read_diff_hunk",
-                    "file": finding.file,
-                    "line": finding.line,
-                    "result": "found" if hunk else "not_found",
-                })
+                mcp_tool_calls.append(
+                    {
+                        "tool": "read_diff_hunk",
+                        "file": finding.file,
+                        "line": finding.line,
+                        "result": "found" if hunk else "not_found",
+                    }
+                )
 
         kept = keep_grounded(findings, diff)
         decisions = {**state.decisions, name: outcome.status}

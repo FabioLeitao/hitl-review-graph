@@ -104,7 +104,9 @@ def run_command(
         # Determine if this is a resume
         if human_decision is not None:
             # Resume using Command - the graph will look up the checkpoint
-            result = graph.invoke(Command(resume=human_decision), config={"configurable": {"thread_id": thread_id}})
+            result = graph.invoke(
+                Command(resume=human_decision), config={"configurable": {"thread_id": thread_id}}
+            )
         else:
             # First run - need diff
             if not diff_path:

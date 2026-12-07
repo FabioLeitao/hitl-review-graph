@@ -1,7 +1,6 @@
 """Tools for the review graph - MCP server adapter."""
 
 
-
 def read_diff_hunk(file: str, line: int) -> str | None:
     """Read a specific hunk from the diff.
 

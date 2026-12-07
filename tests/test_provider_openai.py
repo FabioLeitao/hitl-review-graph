@@ -57,7 +57,9 @@ class TestOpenAIProvider:
         """Create a test server with custom response."""
 
         def handler(*args, **kwargs):
-            return FakeOpenAIHandler(*args, response_data=response_data, status_code=status_code, **kwargs)
+            return FakeOpenAIHandler(
+                *args, response_data=response_data, status_code=status_code, **kwargs
+            )
 
         server = http.server.HTTPServer(("127.0.0.1", port), handler)
         return server
@@ -65,7 +67,19 @@ class TestOpenAIProvider:
     def test_happy_path(self, tmp_path: Path):
         """Happy path: provider returns valid JSON response."""
         port = find_free_port()
-        content = json.dumps({"findings": [{"file": "test.py", "line": 1, "severity": "high", "claim": "test", "evidence": "code"}]})
+        content = json.dumps(
+            {
+                "findings": [
+                    {
+                        "file": "test.py",
+                        "line": 1,
+                        "severity": "high",
+                        "claim": "test",
+                        "evidence": "code",
+                    }
+                ]
+            }
+        )
         response_data = {"choices": [{"message": {"content": content}}]}
         server = self._make_server(port, response_data)
 
