@@ -45,7 +45,9 @@ __all__ = [
 ]
 
 
-def create_review_graph(checkpointer=None, model=None, diff_path: str | None = None) -> CompiledStateGraph:
+def create_review_graph(
+    checkpointer=None, model=None, diff_path: str | None = None
+) -> CompiledStateGraph:
     """Create and compile the review graph.
 
     Args:

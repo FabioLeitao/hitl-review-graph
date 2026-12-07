@@ -48,8 +48,16 @@ def read_diff_hunk_mcp(diff_path: str, file: str, line: int) -> str | None:
     return asyncio.run(_call_mcp_read_diff_hunk(diff_path, file, line))
 
 
+class McpCallError(Exception):
+    """The MCP tool returned isError or did not answer in time."""
+
+
 async def _call_mcp_read_diff_hunk(diff_path: str, file: str, line: int) -> str | None:
-    """Call the MCP server's read_diff_hunk tool via stdio client."""
+    """Call the MCP server's read_diff_hunk tool via stdio client.
+
+    Returns the hunk text, or None if not found. Raises McpCallError when the
+    tool reports isError or times out.
+    """
     from mcp import ClientSession, StdioServerParameters
     from mcp.client.stdio import stdio_client
 
@@ -61,7 +69,16 @@ async def _call_mcp_read_diff_hunk(diff_path: str, file: str, line: int) -> str 
     async with stdio_client(params) as (read, write):
         async with ClientSession(read, write) as session:
             await session.initialize()
-            result = await session.call_tool("read_diff_hunk", {"file": file, "line": line})
+            try:
+                result = await asyncio.wait_for(
+                    session.call_tool("read_diff_hunk", {"file": file, "line": line}),
+                    timeout=30.0,
+                )
+            except TimeoutError:
+                raise McpCallError("read_diff_hunk timed out") from None
+
+            if result.isError:
+                raise McpCallError("read_diff_hunk returned an error")
             if result.content:
                 return "".join(getattr(c, "text", "") for c in result.content)
     return None
@@ -126,13 +143,17 @@ def make_model_node(
         # For reviewer node, fetch evidence through MCP for each finding
         if name == "reviewer" and diff_path:
             for finding in outcome.findings:
-                hunk = read_diff_hunk_mcp(diff_path, finding.file, finding.line)
+                try:
+                    mcp_result = read_diff_hunk_mcp(diff_path, finding.file, finding.line)
+                    result_status = "found" if mcp_result else "not_found"
+                except McpCallError:
+                    result_status = "error"
                 mcp_tool_calls.append(
                     {
                         "tool": "read_diff_hunk",
                         "file": finding.file,
                         "line": finding.line,
-                        "result": "found" if hunk else "not_found",
+                        "result": result_status,
                     }
                 )
 

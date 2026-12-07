@@ -227,7 +227,7 @@ index 123..456 100644
      return 1
 """
         diff = Diff(content=diff_content)
-        hunks = diff._file_hunks.get('src/example.py', [])
+        hunks = diff._file_hunks.get("src/example.py", [])
         assert len(hunks) == 3
 
         # Evidence with whitespace-only middle line (4 spaces)
