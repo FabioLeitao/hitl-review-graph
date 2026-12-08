@@ -948,6 +948,7 @@ index 123..456 100644
         assert len(grounded) == 1
         assert grounded[0].evidence == 'print("hello")\n    print("world")'
 
+
 # ---------------------------------------------------------------- A4-R2-1 and A4-C4 tests
 
 
@@ -1093,7 +1094,9 @@ class TestC4OfflinePartsRevised:
             )
 
             # Should exit 0 (inconclusive, not error)
-            assert result.returncode == 0, f"Expected exit 0, got {result.returncode}: {result.stderr}"
+            assert result.returncode == 0, (
+                f"Expected exit 0, got {result.returncode}: {result.stderr}"
+            )
             # stdout should show reviewer: inconclusive attempts=2
             lines = result.stdout.splitlines()
             assert any("reviewer: inconclusive attempts=2" in line for line in lines), (
@@ -1172,7 +1175,9 @@ class TestC4OfflinePartsRevised:
             )
 
             # Should exit 0 (inconclusive, not error)
-            assert result.returncode == 0, f"Expected exit 0, got {result.returncode}: {result.stderr}"
+            assert result.returncode == 0, (
+                f"Expected exit 0, got {result.returncode}: {result.stderr}"
+            )
             # stdout should show reviewer: inconclusive attempts=2
             lines = result.stdout.splitlines()
             assert any("reviewer: inconclusive attempts=2" in line for line in lines), (
@@ -1190,6 +1195,7 @@ class TestC4OfflinePartsRevised:
         finally:
             server.shutdown()
             server.server_close()
+
 
 # ---------------------------------------------------------------- C3 Extended (revised design)
 
