@@ -23,7 +23,9 @@ metadata:
 - Teste de integração que aceita o resultado de erro (`result in ("found", "not_found", "error")`) passa com a integração quebrada. Rode o caso e peça a asserção do resultado bom.
 - Na seção "Desvios do processo", "será justificado na próxima rodada" adia o problema e não o justifica: o bloqueante continua.
 - O `run_cli` das aceitações copia o `os.environ` e só acrescenta: um teste de "variável ausente" que não a remove depende do host (com `REVIEW_API_KEY` exportada, sai 0). Rode o teste com a variável exportada. O conserto certo é `os.environ.copy()` + `pop` da variável. Um ambiente mínimo montado do zero descarta o `UV_PYTHON` do CI (`ci.yml`), e então o `uv run` do subprocesso segue o `.python-version` (3.12) e recria o `.venv` no meio da suíte do job 3.13.
+- Corrigir isso montando um ambiente mínimo (`{"PATH":..., "HOME":...}`) é pior: some o `UV_PYTHON`/`VIRTUAL_ENV` e o `uv run` do subprocesso **apaga e recria o `.venv`** com o Python do `.python-version` no meio da suíte. O certo é `os.environ.copy()` + `pop` só da chave em teste. O CI verde não mostra isso (saída do subprocesso capturada): confira pelo código ou num projeto descartável, nunca no `.venv` do clone.
 - Teste de erro HTTP que só confere `inconclusive attempts=2` passa igual com a porta fechada. Peça o contador de requisições no servidor local (2 por nó).
+- "Nada foi criado" conferido com `rglob` filtrado por `is_file()` deixa passar um diretório vazio (`checkpoints/`). Peça `list(tmp_path.rglob("*")) == [entrada]`.
 - Aceitação escrita depois da implementação nasce verde e sem `xfail`: confira que discrimina com um controle (mesma fixture com a evidência válida deve dar `kept=1`).
 - Tirar uma asserção para "resolver" um bloqueante pode deixar um critério da issue sem teste (o critério 5 da #4, "has test"). Confira com `git grep` se o critério ainda tem teste.
 
