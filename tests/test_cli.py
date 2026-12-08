@@ -1058,12 +1058,26 @@ class TestI3Checkpoint:
         ]
 
     def test_open_saver_allows_only_state_types(self, tmp_path: Path):
-        """Item 6: one opening point, with the explicit allowlist."""
-        from review_graph.cli import open_saver
+        """Item 6 e D-I4-20: one opening point, and the allowlist blocks other types."""
+        from dataclasses import dataclass
 
+        from review_graph.cli import open_saver
+        from review_graph.state import Diff, Finding
+
+        @dataclass
+        class Outro:
+            x: int
+
+        finding = Finding(file="a.py", line=1, severity="low", claim="c", evidence="ev")
         with open_saver(str(tmp_path / "checkpoints.db")) as saver:
             serde = saver.serde
-            assert serde is not None
+            blocked = serde.loads_typed(serde.dumps_typed(Outro(1)))
+            diff = serde.loads_typed(serde.dumps_typed(Diff(content="x")))
+            kept = serde.loads_typed(serde.dumps_typed(finding))
+
+        assert type(blocked) is dict and blocked == {"x": 1}, blocked
+        assert type(diff) is Diff and diff == Diff(content="x")
+        assert type(kept) is Finding and kept == finding
 
 
 class TestI3CheckAll:
