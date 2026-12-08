@@ -35,3 +35,8 @@ Operador: "da proxima vez, o qa pode ser teu subagent". Testes de aceitação e 
 
 ## Antes de declarar o OC pronto ou falho (lição 2026-12-07)
 O `herdr agent wait` volta cedo neste painel. Antes de concluir: procurar `Permission required` no `pane read` e olhar `git diff` inteiro (não só --stat). Nunca chamar trabalho em andamento de falha.
+
+## Vigiar o painel do OC (2026-12-07, cobrado pelo operador)
+O PM fechou a rodada 2 e disse "nada rodando" com o OC ainda no /goal, pedindo permissão. Regras:
+- Antes de dizer "nada rodando" ou fechar rodada: `herdr pane read w16:pS` e procurar `Permission required` / spinner.
+- Quando o trabalho do OC acaba (merge ou entrega), encerrar o /goal na hora (Esc + mensagem "goal complete").
