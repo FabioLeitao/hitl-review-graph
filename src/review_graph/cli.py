@@ -83,6 +83,11 @@ def write_telemetry(reports_path: str, thread_id: str, telemetry: dict) -> None:
         f.write(json.dumps(telemetry) + "\n")
 
 
+def read_diff(path: str) -> str:
+    """Read the diff as strict UTF-8, turning each read error into a ``ValueError``."""
+    raise NotImplementedError
+
+
 TELEMETRY_SCHEMA = 1
 MODEL_NODES = ("reviewer", "security", "adversarial")
 

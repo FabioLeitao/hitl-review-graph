@@ -1139,3 +1139,62 @@ class TestI4Isolation:
         for var in ("HITL_REPORTS_DIR", "HITL_CHECKPOINT_DIR"):
             assert var in os.environ, var
             assert Path(os.environ[var]).resolve().is_relative_to(base), (var, os.environ[var])
+
+
+def _skip_if_root():
+    import os
+
+    if os.geteuid() == 0:
+        pytest.skip("root ignora as permissões de arquivo (os.access sempre diz sim)")
+
+
+class TestI4ReadDiff:
+    """D-I4-13 e D-I4-14: leitura do diff antes de criar qualquer coisa (I4.2, I4.7)."""
+
+    @pytest.mark.parametrize("case", ["missing", "directory", "latin1", "unreadable"])
+    def test_D_I4_13_bad_diff_exits_1_and_creates_nothing(self, tmp_path: Path, capsys, case):
+        if case == "unreadable":
+            _skip_if_root()
+        diff = tmp_path / "input.diff"
+        message = {
+            "missing": "review: diff file not found: ",
+            "directory": "review: diff is a directory: ",
+            "latin1": "review: diff is not valid UTF-8: ",
+            "unreadable": "review: cannot read diff: ",
+        }[case]
+        if case == "directory":
+            diff.mkdir()
+        elif case == "latin1":
+            diff.write_bytes(b"--- a/x.py\n+++ b/x.py\n@@ -0,0 +1,1 @@\n+name = 'caf\xe9'\n")
+        elif case == "unreadable":
+            diff.write_text("--- a/x.py\n+++ b/x.py\n@@ -0,0 +1,1 @@\n+x = 1\n")
+            diff.chmod(0o000)
+        t = _Thread(tmp_path, "pr31-a1b2c3d4")
+        try:
+            code = _main(
+                ["run", str(diff), "--thread", t.id, *t.dirs(), "--model", f"fake://{QUICKSTART}"]
+            )
+            err = capsys.readouterr().err
+            assert code == 1, err
+            assert f"{message}{diff}" in err, err
+            assert "Traceback" not in err
+            created = list(tmp_path.rglob("*"))
+            assert created == ([] if case == "missing" else [diff]), created
+        finally:
+            if case == "unreadable":
+                diff.chmod(0o600)
+
+    def test_D_I4_14_utf8_diff_with_accents_runs(self, tmp_path: Path, capfd):
+        """D-I4-14 [guarda]; capfd because the MCP client needs a real stderr fd."""
+        diff = tmp_path / "acentos.diff"
+        diff.write_text(
+            "--- a/src/auth.py\n+++ b/src/auth.py\n@@ -0,0 +1,1 @@\n+# ação\n", encoding="utf-8"
+        )
+        t = _Thread(tmp_path, "pr31-c0ffee00")
+
+        code = _main(
+            ["run", str(diff), "--thread", t.id, *t.dirs(), "--model", f"fake://{QUICKSTART}"]
+        )
+
+        assert code == 0, capfd.readouterr().err
+        assert f"paused at human_gate: thread {t.id}" in capfd.readouterr().out
