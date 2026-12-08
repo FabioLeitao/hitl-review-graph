@@ -4,7 +4,12 @@
 # e o código de saída do script é esse código (docs/desenho/I3.md, item 9).
 set -euo pipefail
 
-trap 'code=$?; echo "CHECK_ALL_EXIT=${code}"; exit "${code}"' EXIT
+on_exit() {
+    local code=$?
+    echo "CHECK_ALL_EXIT=${code}"
+    exit "${code}"
+}
+trap on_exit EXIT
 
 cd "$(dirname "$0")/.."
 
