@@ -47,6 +47,11 @@ def resolve_checkpoint_db(checkpoint_dir: str | None) -> str:
     return str(db_dir / "checkpoints.db")
 
 
+def reports_dir_path(reports_dir: str | None) -> Path:
+    """Path of the reports dir, without creating anything."""
+    return Path(reports_dir) if reports_dir is not None else get_reports_dir()
+
+
 def resolve_reports_dir(reports_dir: str | None) -> str:
     """Resolve reports directory path."""
     if reports_dir is not None:
@@ -220,6 +225,26 @@ def open_saver(db: str) -> Iterator[SqliteSaver]:
         conn.close()
 
 
+type EvidenceStatus = Literal["none", "nodes", "verdict"]
+
+
+def evidence_status(thread_id: str, reports_path: Path) -> EvidenceStatus:
+    """What the reports dir holds for a thread (I4.6, ADR-014), without creating anything.
+
+    none: neither ``<thread>.jsonl`` nor ``<thread>.md``; verdict: the ``.jsonl`` has a
+    valid ``human_decision`` event; nodes: anything else. An unreadable ``.jsonl`` raises
+    ``OSError`` and is never taken as "no verdict".
+    """
+    jsonl = reports_path / f"{thread_id}.jsonl"
+    md = reports_path / f"{thread_id}.md"
+    if jsonl.exists():
+        events, _ignored = read_events(jsonl)
+        if any(e.get("event") == "human_decision" for e in events):
+            return "verdict"
+        return "nodes"
+    return "nodes" if md.exists() else "none"
+
+
 def thread_status(thread_id: str, checkpoint_dir: str | None) -> ThreadStatus:
     """Where a thread stands, without creating the checkpoint dir or database.
 
@@ -267,13 +292,15 @@ def run_command(
     validate_by(by)
     validate_sha(sha)
 
-    # One human decision per thread (ADR-012); checked before anything is created.
+    # One human decision per thread (ADR-012, ADR-014): the checkpoint and the evidence
+    # in the reports dir are read before anything is created.
     status = thread_status(thread_id, checkpoint_dir)
-    if human_decision is None and status != "unknown":
+    evidence = evidence_status(thread_id, reports_dir_path(reports_dir))
+    if human_decision is None and (status != "unknown" or evidence != "none"):
         raise ValueError(f"thread {thread_id} already exists")
     if human_decision is not None and status == "unknown":
         raise ValueError(f"unknown thread: {thread_id}")
-    if human_decision is not None and status == "decided":
+    if human_decision is not None and (status == "decided" or evidence == "verdict"):
         raise ValueError(f"thread {thread_id} is not waiting at human_gate")
 
     # The diff is read before anything is created (I4.2, I4.7).

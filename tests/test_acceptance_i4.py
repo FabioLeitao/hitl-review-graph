@@ -252,7 +252,6 @@ class TestI4DiffReading:
 
 
 class TestI4ThreadIdentity:
-    @pending
     @pytest.mark.parametrize("left", ["jsonl_and_md", "md_only"])
     def test_A_I4_6_run_refuses_thread_with_evidence(self, ws: Workspace, left: str):
         """A-I4-6 (I4.6, #30): after the quickstart up to --approve, deleting only the
@@ -275,7 +274,6 @@ class TestI4ThreadIdentity:
         else:
             assert ws.jsonl("demo1").read_bytes() == jsonl_before
 
-    @pending
     def test_A_I4_7_resume_refuses_waiting_thread_with_verdict(self, tmp_path: Path):
         """A-I4-7 (I4.6, #30): a waiting thread (checkpoint B, reports R2) into whose R2
         the .jsonl of a same-named thread already approved in R1 is copied: resume
