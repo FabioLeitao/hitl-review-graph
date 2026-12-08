@@ -332,7 +332,6 @@ class TestI4Telemetry:
 
 
 class TestI4Report:
-    @pending
     def test_A_I4_10_report_deduplicates_findings(self, ws: Workspace):
         """A-I4-10 (I4.9, #33): run and resume --approve with
         fake_model_real_round_off_by_one.json: the .md has exactly two `File:` lines
