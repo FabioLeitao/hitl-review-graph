@@ -82,6 +82,7 @@ class OpenAIProvider:
 
     def __call__(self, node: str, prompt: str) -> str:
         del node
+        self.last_total_tokens = None
         url = f"{self.base_url}/chat/completions"
         data = {
             "model": self.model,
@@ -113,12 +114,26 @@ class OpenAIProvider:
 
         try:
             data = json.loads(body)
+        except json.JSONDecodeError as e:
+            raise ProviderError(f"invalid response format: {e}") from None
+        # Tokens are recorded even when the content turns out to be invalid.
+        self.last_total_tokens = _total_tokens(data)
+        try:
             content = data["choices"][0]["message"]["content"]
             if content is None:
                 raise ProviderError("null content in response")
             return content
-        except (KeyError, IndexError, json.JSONDecodeError) as e:
+        except (KeyError, IndexError) as e:
             raise ProviderError(f"invalid response format: {e}") from None
+
+
+def _total_tokens(data: object) -> int | None:
+    """``usage.total_tokens`` when it is a non-negative int (bool excluded), else None."""
+    usage = data.get("usage") if isinstance(data, dict) else None
+    total = usage.get("total_tokens") if isinstance(usage, dict) else None
+    if isinstance(total, bool) or not isinstance(total, int) or total < 0:
+        return None
+    return total
 
 
 def load_provider(spec: str) -> Provider:

@@ -345,7 +345,6 @@ class TestI3Integration:
             assert r[2].isdigit(), f"latency_ms not an integer: {r}"
             assert r[3] == "", f"tokens must be empty without provider usage: {r}"
 
-    @pending
     def test_A_I3_4_stats_tokens_when_provider_reports_them(
         self, ws: Workspace, openai_stub: dict[str, str]
     ):
