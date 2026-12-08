@@ -1110,3 +1110,18 @@ class TestI3CheckAll:
         assert proc.returncode == 3
         assert proc.stdout.splitlines()[-1] == "CHECK_ALL_EXIT=3"
         assert "pytest" not in calls
+
+
+# ---------------------------------------------------------------- I4
+
+
+class TestI4Isolation:
+    """D-I4-1: a suíte não escreve no $HOME (docs/desenho/I4.md, item 0)."""
+
+    def test_D_I4_1_hitl_dirs_point_inside_pytest_tmp(self, tmp_path_factory):
+        import os
+
+        base = tmp_path_factory.getbasetemp().resolve()
+        for var in ("HITL_REPORTS_DIR", "HITL_CHECKPOINT_DIR"):
+            assert var in os.environ, var
+            assert Path(os.environ[var]).resolve().is_relative_to(base), (var, os.environ[var])
