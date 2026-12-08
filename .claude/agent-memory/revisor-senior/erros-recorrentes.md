@@ -1,0 +1,42 @@
+---
+name: erros-recorrentes
+description: Tipos de erro já achados nos PRs do hitl-review-graph (grounding, telemetria, testes, MCP, provedor) para procurar de novo
+metadata:
+  type: project
+---
+
+## Grounding (`Diff.contains` / `keep_grounded`)
+- Casar a evidência por substring linha a linha deixa curingas: a linha vazia (corrigida na #4), uma linha só com espaços e um fragmento curto (`)`, `= `). Confira se as linhas do meio exigem igualdade exata e se a evidência só com espaços é rejeitada.
+- Comparar com `strip()` torna o espaço insignificante, contra o C3.3 ("whitespace remains significant"). Confira também o ramo de uma linha só: a evidência só de espaços passa no `len >= 2`.
+- Regra com caso "linha vazia **ou só de espaços**" (G4): o código costuma tratar só `== ""` e deixar a linha só de espaços cair no `endswith`/`startswith` das bordas. Sonde a primeira e a última linha só com espaços.
+- Os testes de grounding costumam testar só o que o autor previu. Peça um caso com a linha do meio só de espaços e outro com a linha do meio parcial.
+- Rode o teste novo contra o `state.py` do commit anterior (`git show <sha>:<arquivo>` num módulo temporário, registrado em `sys.modules`). Um caso de borda cujo diff de teste não tem a condição (por exemplo, sem os espaços no fim) já passa no código antigo e não fixa o ramo.
+
+## Telemetria e segredos
+- Uma função de "redação" que não redige nada, somada a um campo lido com `getattr(obj, "attr", None)` de um atributo que não existe, faz o teste de "sem segredo" passar sem testar nada. Confira se o campo gravado tem valor de verdade.
+- Um JSONL aberto em modo append duplica linhas quando a mesma thread roda de novo. Confira a ordem e a unicidade no `stats`.
+
+## Testes
+- Um teste de aceitação alterado num commit `feat:` (troca de fixture, asserção nova sobre um campo inventado pela implementação) aparece na pré-checagem. Separe esses casos dos commits que só tiram `xfail`, que são legítimos.
+
+- Na rodada de correções, um commit `test:` pode trazer código de produção e nenhum dos testes do título, com os testes chegando nos `fix:`. Confira o `git log --stat` de cada commit, não só a mensagem.
+- Teste de integração que aceita o resultado de erro (`result in ("found", "not_found", "error")`) passa com a integração quebrada. Rode o caso e peça a asserção do resultado bom.
+- Na seção "Desvios do processo", "será justificado na próxima rodada" adia o problema e não o justifica: o bloqueante continua.
+- O `run_cli` das aceitações copia o `os.environ` e só acrescenta: um teste de "variável ausente" que não a remove depende do host (com `REVIEW_API_KEY` exportada, sai 0). Rode o teste com a variável exportada. O conserto certo é `os.environ.copy()` + `pop` da variável. Um ambiente mínimo montado do zero descarta o `UV_PYTHON` do CI (`ci.yml`), e então o `uv run` do subprocesso segue o `.python-version` (3.12) e recria o `.venv` no meio da suíte do job 3.13.
+- Corrigir isso montando um ambiente mínimo (`{"PATH":..., "HOME":...}`) é pior: some o `UV_PYTHON`/`VIRTUAL_ENV` e o `uv run` do subprocesso **apaga e recria o `.venv`** com o Python do `.python-version` no meio da suíte. O certo é `os.environ.copy()` + `pop` só da chave em teste. O CI verde não mostra isso (saída do subprocesso capturada): confira pelo código ou num projeto descartável, nunca no `.venv` do clone.
+- Teste de erro HTTP que só confere `inconclusive attempts=2` passa igual com a porta fechada. Peça o contador de requisições no servidor local (2 por nó).
+- "Nada foi criado" conferido com `rglob` filtrado por `is_file()` deixa passar um diretório vazio (`checkpoints/`). Peça `list(tmp_path.rglob("*")) == [entrada]`.
+- Aceitação escrita depois da implementação nasce verde e sem `xfail`: confira que discrimina com um controle (mesma fixture com a evidência válida deve dar `kept=1`).
+- Tirar uma asserção para "resolver" um bloqueante pode deixar um critério da issue sem teste (o critério 5 da #4, "has test"). Confira com `git grep` se o critério ainda tem teste.
+
+## MCP
+- O SDK `mcp` converte uma exceção do tool (inclusive `McpError`) num resultado com `isError=True` e a mensagem como texto. Um cliente que ignora o `isError` trata o erro como resposta válida.
+- Chamada `stdio` sem prazo e exceção que não é `ValueError` fazem o `run` travar ou sair com traceback (a CLI só captura `ValueError`).
+- Exceção lançada **dentro** do `async with stdio_client(...)`/`ClientSession(...)` sai embrulhada em `ExceptionGroup` (task group do anyio 4). Um `except MinhaErro` fora deles não a pega. O MCP é chamado sobre os achados crus do modelo, antes do `keep_grounded`, então um `file="../x"` inventado dispara o caminho de erro.
+
+## Provedor HTTP (`urllib`)
+- O `urllib` segue 301/302/303 de um POST copiando o `Authorization` para qualquer host. Exemplos com `http://` mandam o Bearer em texto aberto.
+
+## Documentação
+- Um guarda novo no código (por exemplo, recusar `http://`) quebra o exemplo do README que ninguém atualizou. Confira os exemplos contra as validações novas.
+- Um PR com `Closes #<n>` e um README desatualizado deixa aberto o critério "README com diagrama, como rodar, resultados e limitações" da issue.
