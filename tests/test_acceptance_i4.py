@@ -211,7 +211,6 @@ class TestI4Evidence:
 
 
 class TestI4DiffReading:
-    @pending
     def test_A_I4_3_missing_diff_creates_nothing(self, tmp_path: Path):
         """A-I4-3 (I4.2, #26): run with a missing diff and missing --checkpoint-dir and
         --reports-dir exits 1 with `diff file not found`; neither dir is created."""
@@ -222,7 +221,6 @@ class TestI4DiffReading:
         assert not ws.ckpt.exists(), "checkpoint dir created"
         assert not ws.reports.exists(), "reports dir created"
 
-    @pending
     def test_A_I4_4_diff_directory(self, tmp_path: Path):
         """A-I4-4 (I4.7, #31): a run whose diff is a directory exits 1 with
         `review: diff is a directory:`, no traceback, and creates no dir."""
@@ -236,7 +234,6 @@ class TestI4DiffReading:
         assert not ws.ckpt.exists(), "checkpoint dir created"
         assert not ws.reports.exists(), "reports dir created"
 
-    @pending
     def test_A_I4_5_diff_not_utf8(self, tmp_path: Path):
         """A-I4-5 (I4.7, #31): a run with a Latin-1 diff exits 1 with
         `review: diff is not valid UTF-8:` and creates no dir."""

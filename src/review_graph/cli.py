@@ -85,7 +85,16 @@ def write_telemetry(reports_path: str, thread_id: str, telemetry: dict) -> None:
 
 def read_diff(path: str) -> str:
     """Read the diff as strict UTF-8, turning each read error into a ``ValueError``."""
-    raise NotImplementedError
+    try:
+        return Path(path).read_text(encoding="utf-8")
+    except FileNotFoundError:
+        raise ValueError(f"diff file not found: {path}") from None
+    except IsADirectoryError:
+        raise ValueError(f"diff is a directory: {path}") from None
+    except UnicodeDecodeError:
+        raise ValueError(f"diff is not valid UTF-8: {path}") from None
+    except OSError:
+        raise ValueError(f"cannot read diff: {path}") from None
 
 
 TELEMETRY_SCHEMA = 1
@@ -243,6 +252,13 @@ def run_command(
     if human_decision is not None and status == "decided":
         raise ValueError(f"thread {thread_id} is not waiting at human_gate")
 
+    # The diff is read before anything is created (I4.2, I4.7).
+    diff_content: str | None = None
+    if human_decision is None:
+        if not diff_path:
+            raise ValueError("diff_path is required for initial run")
+        diff_content = read_diff(diff_path)
+
     # Initialize paths
     checkpoint_path = resolve_checkpoint_db(checkpoint_dir)
     reports_path = resolve_reports_dir(reports_dir)
@@ -258,16 +274,8 @@ def run_command(
                 Command(resume=human_decision), config={"configurable": {"thread_id": thread_id}}
             )
         else:
-            # First run - need diff
-            if not diff_path:
-                raise ValueError("diff_path is required for initial run")
-
-            try:
-                diff_content = Path(diff_path).read_text()
-            except FileNotFoundError:
-                raise ValueError(f"diff file not found: {diff_path}") from None
-
-            diff = Diff(content=diff_content)
+            # First run: the diff was read above
+            diff = Diff(content=cast(str, diff_content))
             init_state = ReviewState(diff=diff, thread_id=thread_id)
 
             result = graph.invoke(init_state, config={"configurable": {"thread_id": thread_id}})
