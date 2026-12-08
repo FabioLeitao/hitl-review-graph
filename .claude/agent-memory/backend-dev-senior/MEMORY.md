@@ -1,1 +1,2 @@
-- [I3 integração com o PA](project_i3_integracao_pa.md) — PR do épico I3, passos 8/9 pendentes do operador, rótulo em andamento inexistente
+- [I3 integração com o PA](project_i3_integracao_pa.md) — lições da I3: rótulo em andamento, recusa da ADR-012, épico num PR só
+- [Épico I4](project_i4_epico.md) — eventos por issue, errlog do stdio_client e capfd, conftest fora do tmp_path, ordem do desenho
