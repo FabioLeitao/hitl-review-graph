@@ -27,6 +27,9 @@ metadata:
 - Teste de erro HTTP que só confere `inconclusive attempts=2` passa igual com a porta fechada. Peça o contador de requisições no servidor local (2 por nó).
 - "Nada foi criado" conferido com `rglob` filtrado por `is_file()` deixa passar um diretório vazio (`checkpoints/`). Peça `list(tmp_path.rglob("*")) == [entrada]`.
 - Aceitação escrita depois da implementação nasce verde e sem `xfail`: confira que discrimina com um controle (mesma fixture com a evidência válida deve dar `kept=1`).
+- No PR de testes do QA, o `xfail` estrito para na primeira asserção que falha. As seguintes nunca rodam no CI: a segunda metade de um teste de "falha repetível" e os acréscimos do QA ao texto do desenho. Reproduza-as com a CLI do `main`, numa pasta `mktemp`.
+- Caractere bidi ou invisível cru no código do teste (U+202E, U+2028), com um comentário que diz "só escapes". Para achar: `ruff check --select PLE2502` e `grep -nP '[\x{202a}-\x{202e}\x{2028}\x{2066}-\x{2069}]'`. A ferramenta Write converte `\uNNNN` no caractere cru: passe o mesmo grep no corpo da revisão antes de publicar.
+- A regex de máquina do `prechecagem.py` só pega caminhos. Leia o diff da memória dos agentes atrás de valores de uma máquina (o umask `007` do operador, um hostname): é o bloqueante "volta ao autor".
 - Tirar uma asserção para "resolver" um bloqueante pode deixar um critério da issue sem teste (o critério 5 da #4, "has test"). Confira com `git grep` se o critério ainda tem teste. Vale também para teste **removido** "porque já está coberto por X": leia o corpo de X. No #12, X só levantava a exceção na 1ª tentativa, e nenhum teste conferia mais o `NodeOutcome.error`.
 
 ## MCP
