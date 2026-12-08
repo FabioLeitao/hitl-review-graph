@@ -1,1 +1,1 @@
-- [Convenções da aceitação](aceitacao-convencoes.md) — tests/test_acceptance_<id>.py, xfail strict, fake://, stub openai local, sem Docker
+- [Convenções da aceitação](aceitacao-convencoes.md) — regra em docs/arquitetura.md/ADR-008; armadilhas do xfail strict, tokens via stub, grounding
