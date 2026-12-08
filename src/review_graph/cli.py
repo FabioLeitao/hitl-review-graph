@@ -21,6 +21,7 @@ from langgraph.types import Command
 
 from review_graph.graph import create_review_graph
 from review_graph.model import Provider, load_provider
+from review_graph.report import render_report
 from review_graph.state import Diff, ReviewState
 
 # Default paths
@@ -469,8 +470,28 @@ def run_command(
 
 
 def show_command(thread_id: str, checkpoint_dir: str | None) -> str:
-    """The report the approve would write, from the checkpoint, with control chars escaped."""
-    raise NotImplementedError
+    """The report the approve would write, from the checkpoint, with control chars escaped.
+
+    Reads only: no dir, database, ``.md`` or ``.jsonl`` is created or changed.
+    """
+    status, values = thread_state(thread_id, checkpoint_dir)
+    if status == "unknown":
+        raise ValueError(f"unknown thread: {thread_id}")
+    report = render_report(
+        values.get("findings", []),
+        values["diff"],
+        values.get("decisions", {}),
+        values.get("metrics", {}),
+    )
+    return escape_control_chars(report)
+
+
+SHOW_CONTROL_CHARS = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
+
+
+def escape_control_chars(text: str) -> str:
+    """U+0000-U+001F (but ``\\n`` and ``\\t``), U+007F and U+0080-U+009F as ``\\xNN``."""
+    return SHOW_CONTROL_CHARS.sub(lambda m: f"\\x{ord(m.group()):02x}", text)
 
 
 def load_checkpoint(thread_id: str, checkpoint_dir: str) -> dict[str, Any] | None:

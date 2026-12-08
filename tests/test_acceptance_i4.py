@@ -349,7 +349,6 @@ class TestI4Report:
             nxt = lines[i + 1] if i + 1 < len(lines) else ""
             assert nxt == "Reported: 3 times", (lines[i], nxt)
 
-    @pending
     def test_A_I4_11_show_prints_the_report_approve_writes(self, ws: Workspace):
         """A-I4-11 (I4.10, #34): after the quickstart run, show exits 0 with three
         `File:` lines; resume --approve then writes a .md equal to show's stdout
@@ -368,7 +367,6 @@ class TestI4Report:
         assert "unknown thread" in res.stderr, show_res(res)
         assert not ghost.ckpt.exists(), "show created the checkpoint dir"
 
-    @pending
     def test_A_I4_12_show_escapes_control_characters(self, ws: Workspace):
         """A-I4-12 (I4.10, #34): run with fake_model_control_chars.json; show's stdout
         does not contain the byte \\x1b and contains the text `\\x1b[31m`."""
