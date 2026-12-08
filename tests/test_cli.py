@@ -1198,3 +1198,48 @@ class TestI4ReadDiff:
 
         assert code == 0, capfd.readouterr().err
         assert f"paused at human_gate: thread {t.id}" in capfd.readouterr().out
+
+
+def _node_line(thread: str, node: str) -> str:
+    event = {"schema": 1, "event": "node", "thread_id": thread, "node": node, "attempts": 1}
+    return json.dumps({**event, "latency_ms": 5, "tokens": None, "result": "ok"})
+
+
+class TestI4Stats:
+    """D-I4-21 a D-I4-23: leitor único e tolerante do .jsonl (I4.8)."""
+
+    def test_D_I4_21_stats_ignores_invalid_lines(self, tmp_path: Path, capsys):
+        reports = tmp_path / "reports"
+        reports.mkdir()
+        lines = [_node_line("t", "reviewer"), "[1]", '"x"', "{cortado", "null"]
+        (reports / "t.jsonl").write_text("\n".join(lines) + "\n")
+
+        code = _main(["stats", "t", "--reports-dir", str(reports)])
+
+        out, err = capsys.readouterr()
+        assert code == 0, err
+        assert out == "node\tattempts\tlatency_ms\ttokens\tresult\nreviewer\t1\t5\t\tok\n"
+        assert "review: ignored 4 invalid line(s) in t.jsonl" in err
+
+    def test_D_I4_22_stats_with_only_invalid_lines(self, tmp_path: Path, capsys):
+        reports = tmp_path / "reports"
+        reports.mkdir()
+        (reports / "t.jsonl").write_text("[1]\n{cortado\nnull\n")
+
+        code = _main(["stats", "t", "--reports-dir", str(reports)])
+
+        err = capsys.readouterr().err
+        assert code == 1
+        assert "review: no stats for thread t" in err
+        assert "Traceback" not in err
+
+    def test_D_I4_23_read_events_skips_blank_lines_in_order(self, tmp_path: Path):
+        from review_graph.cli import read_events
+
+        path = tmp_path / "t.jsonl"
+        path.write_text('{"n": 1}\n\n   \n[2]\n{"n": 3}\n{bad\n{"n": 2}')
+
+        events, ignored = read_events(path)
+
+        assert events == [{"n": 1}, {"n": 3}, {"n": 2}]
+        assert ignored == 2

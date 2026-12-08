@@ -97,6 +97,11 @@ def read_diff(path: str) -> str:
         raise ValueError(f"cannot read diff: {path}") from None
 
 
+def read_events(path: Path) -> tuple[list[dict], int]:
+    """The valid JSON objects of a ``.jsonl``, in order, and how many lines were ignored."""
+    raise NotImplementedError
+
+
 TELEMETRY_SCHEMA = 1
 MODEL_NODES = ("reviewer", "security", "adversarial")
 
