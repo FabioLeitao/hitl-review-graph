@@ -81,6 +81,47 @@ def write_telemetry(reports_path: str, thread_id: str, telemetry: dict) -> None:
         f.write(json.dumps(telemetry) + "\n")
 
 
+TELEMETRY_SCHEMA = 1
+MODEL_NODES = ("reviewer", "security", "adversarial")
+
+
+def node_event(thread_id: str, node: str, model_spec: str | None, result: dict) -> dict:
+    """Build the schema-1 node event: no evidence text, claim, prompt or raw response."""
+    metrics = result["metrics"][node]
+    return {
+        "schema": TELEMETRY_SCHEMA,
+        "event": "node",
+        "thread_id": thread_id,
+        "node": node,
+        "model": model_spec,
+        "attempts": metrics.get("attempts", 0),
+        "latency_ms": metrics.get("latency_ms", 0),
+        "tokens": metrics.get("tokens"),
+        "result": result.get("decisions", {}).get(node, "inconclusive"),
+        "kept": metrics.get("kept", 0),
+        "dropped": metrics.get("dropped", 0),
+        "reanchored": list(metrics.get("reanchored", [])),
+        "dropped_findings": list(metrics.get("dropped_findings", [])),
+        "mcp_tool_calls": list(metrics.get("mcp_tool_calls", [])),
+    }
+
+
+SHA_PATTERN = re.compile(r"^[0-9a-f]{40}$")
+CONTROL_CHARS = re.compile(r"[\x00-\x1f\x7f]")
+
+
+def validate_by(by: str | None) -> None:
+    """``--by``: 1 to 200 characters, without control characters (U+0000-U+001F, U+007F)."""
+    if by is not None and (not 1 <= len(by) <= 200 or CONTROL_CHARS.search(by)):
+        raise ValueError("invalid --by")
+
+
+def validate_sha(sha: str | None) -> None:
+    """``--sha``: exactly 40 lowercase hex characters."""
+    if sha is not None and not SHA_PATTERN.fullmatch(sha):
+        raise ValueError("invalid --sha")
+
+
 def redact_model_spec(model_spec: str | None) -> str | None:
     """Redact sensitive information from model specification for telemetry.
 
@@ -145,6 +186,8 @@ def run_command(
     """
     if not thread_id:
         raise ValueError("thread_id is required")
+    validate_by(by)
+    validate_sha(sha)
 
     # Initialize paths
     checkpoint_path = resolve_checkpoint_db(checkpoint_dir)
@@ -175,29 +218,36 @@ def run_command(
 
             result = graph.invoke(init_state, config={"configurable": {"thread_id": thread_id}})
 
-            # Write telemetry for each model node that ran
+            # Write one node event per model node that ran (schema 1, ADR-010)
             if result:
                 model_spec = redact_model_spec(getattr(model, "spec", None) if model else None)
-                for node_name in ("reviewer", "security", "adversarial"):
+                for node_name in MODEL_NODES:
                     if node_name in result.get("metrics", {}):
-                        metrics = result["metrics"][node_name]
-                        telemetry = {
-                            "thread_id": thread_id,
-                            "node": node_name,
-                            "model": model_spec,
-                            "attempts": metrics.get("attempts", 0),
-                            "latency_ms": metrics.get("latency_ms", 0),
-                            "tokens": metrics.get("tokens"),
-                            "result": result.get("decisions", {}).get(node_name, "inconclusive"),
-                        }
-                        if "mcp_tool_calls" in result:
-                            telemetry["mcp_tool_calls"] = result["mcp_tool_calls"]
-                        write_telemetry(reports_path, thread_id, telemetry)
+                        write_telemetry(
+                            reports_path,
+                            thread_id,
+                            node_event(thread_id, node_name, model_spec, result),
+                        )
 
-    # If this is an approve and we have a report, write it to file
-    if human_decision == "approve" and result and result.get("report"):
-        report_file = Path(reports_path) / f"{thread_id}.md"
-        report_file.write_text(result["report"])
+    if human_decision is not None:
+        # If this is an approve and we have a report, write it to file
+        if human_decision == "approve" and result and result.get("report"):
+            report_file = Path(reports_path) / f"{thread_id}.md"
+            report_file.write_text(result["report"])
+        write_telemetry(
+            reports_path,
+            thread_id,
+            {
+                "schema": TELEMETRY_SCHEMA,
+                "event": "human_decision",
+                "thread_id": thread_id,
+                "node": "human_gate",
+                "decision": human_decision,
+                "by": by,
+                "sha": sha,
+                "ts": now().astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            },
+        )
 
     return result
 
@@ -278,7 +328,7 @@ def main(argv: list[str] | None = None) -> int:
                 sys.stdout.write(f"paused at human_gate: thread {args.thread}\n")
                 return 0
 
-            for node in ("reviewer", "security", "adversarial"):
+            for node in MODEL_NODES:
                 metrics = result.get("metrics", {}).get(node)
                 if metrics:
                     status = result.get("decisions", {}).get(node, "inconclusive")
@@ -303,6 +353,8 @@ def main(argv: list[str] | None = None) -> int:
 
         decision = "approve" if args.approve else "reject"
         try:
+            validate_by(args.by)
+            validate_sha(args.sha)
             model = load_provider(args.model) if args.model else None
             if load_checkpoint(args.thread, args.checkpoint_dir) is None:
                 sys.stderr.write(f"review: unknown thread: {args.thread}\n")
@@ -313,6 +365,8 @@ def main(argv: list[str] | None = None) -> int:
                 reports_dir=args.reports_dir,
                 human_decision=decision,
                 model=model,
+                by=args.by,
+                sha=args.sha,
             )
 
             return 0
@@ -334,7 +388,10 @@ def main(argv: list[str] | None = None) -> int:
                 for line in f:
                     line = line.strip()
                     if line:
-                        events.append(json.loads(line))
+                        event = json.loads(line)
+                        # Lines without "event" predate schema 1 and are node events.
+                        if event.get("event", "node") == "node":
+                            events.append(event)
 
             if not events:
                 sys.stderr.write(f"review: no stats for thread {args.thread}\n")

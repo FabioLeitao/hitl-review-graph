@@ -397,7 +397,6 @@ class TestI3Integration:
             "- adversarial: ok (attempts: 1)",
         ], section
 
-    @pending
     def test_A_I3_7_off_by_one_lines_are_reanchored(self, ws: Workspace):
         """A-I3-7 [novo] (R5, blocking): the real-round fixture (evidence literal, lines
         13 and 15 instead of 14 and 16) keeps both findings at the corrected lines."""
@@ -423,7 +422,6 @@ class TestI3Integration:
             )
             assert pairs == [("src/auth.py", 13, 14), ("src/auth.py", 15, 16)], (node, reanchored)
 
-    @pending
     def test_A_I3_8_out_of_tolerance_and_fabricated_are_dropped_with_reason(self, ws: Workspace):
         """A-I3-8 [novo] (R5, limit): the secret's evidence at line 18 (distance 4 from
         14) is dropped as line_out_of_tolerance with matches_at [14]; fabricated
@@ -476,7 +474,6 @@ class TestI3Integration:
         assert "No valid findings" not in text, text
         assert len(report_findings(text)) == 3, text
 
-    @pending
     def test_A_I3_10_approve_decision_event_with_by_and_sha(self, ws: Workspace):
         """A-I3-10 [novo] (R7): resume --approve --by qa --sha <40 hex> appends a
         human_decision event as the last .jsonl line; the whole stats stdout, unfiltered,
@@ -497,7 +494,6 @@ class TestI3Integration:
         prep(stats, "stats")
         assert_stats_three_node_rows(stats.stdout)
 
-    @pending
     def test_A_I3_10_reject_decision_event_without_by_and_sha(self, ws: Workspace):
         """A-I3-10 [novo] (R7): resume --reject without --by/--sha appends a
         human_decision event with decision reject, by None and sha None; the whole stats
@@ -551,7 +547,6 @@ class TestI3Integration:
         if md_before is not None:
             assert md.read_bytes() == md_before
 
-    @pending
     def test_A_I3_12_mcp_calls_per_node_and_no_evidence_text(self, ws: Workspace):
         """A-I3-12 [novo] (R8, R10): with the quickstart, only the reviewer event has
         one mcp_tool_calls item; every node event has schema 1 and the reanchored and
