@@ -14,6 +14,7 @@ metadata:
 
 ## Telemetria e segredos
 - Uma função de "redação" que não redige nada, somada a um campo lido com `getattr(obj, "attr", None)` de um atributo que não existe, faz o teste de "sem segredo" passar sem testar nada. Confira se o campo gravado tem valor de verdade.
+- Escrita atômica por `NamedTemporaryFile`/`mkstemp` + `os.replace` cria o arquivo final com modo `0600`, e não pelo umask. Confira se algum consumidor lê o arquivo com outro usuário.
 - Um JSONL aberto em modo append duplica linhas quando a mesma thread roda de novo. Confira a ordem e a unicidade no `stats`.
 
 ## Testes

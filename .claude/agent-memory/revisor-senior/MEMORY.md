@@ -1,2 +1,2 @@
 - [Erros recorrentes](erros-recorrentes.md) — grounding por substring, redação que não redige, isError do MCP, Authorization em redirect, sdist do hatchling, README com Closes
-- [Convenções](convencoes.md) — pyright só no lint-here, CI só ruff+pytest, ci_local sem matrix, decisões nos desenhos
+- [Convenções](convencoes.md) — pyright só no lint-here, CI só ruff+pytest, ci_local sem matrix, ADRs em decisoes.md, review pendente da cyber
