@@ -25,3 +25,4 @@ que não está nele.
 - Ausência de texto sensível no `.jsonl`: procurar literais sem aspas (`SECRET`), porque aspas viram `\"` no JSON e a busca nunca casaria.
 - Sem "Workspace" com pastas pré-criadas quando o item é "nada criado" (A-I4-3/4/5): `Workspace(create=False)` em `test_acceptance_i4.py`. O stderr do `uv run` traz um aviso do `tool.uv.dev-dependencies`: use `in`, nunca igualdade no stderr inteiro.
 - Épico com um PR só (I4): um arquivo `test_acceptance_<épico>.py`, um `pending` comum, e o evento `testes-prontos` em cada issue com aceitação.
+- Reforço de aceitação depois de a tarefa estar no `main` (I4.12): entra sem marca; prove cada asserção nova com uma mutação no clone (mudar, rodar, `git checkout --`), já que não há xfail para mostrar que ela falha.
