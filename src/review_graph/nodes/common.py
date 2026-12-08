@@ -41,6 +41,7 @@ class NodeOutcome:
     attempts: int
     latency_ms: int
     error: str | None
+    tokens: int | None = None
 
 
 def read_diff_hunk_mcp(diff_path: str, file: str, line: int) -> str | None:

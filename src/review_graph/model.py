@@ -8,9 +8,17 @@ import urllib.error
 import urllib.request
 from collections.abc import Callable
 from pathlib import Path
+from typing import Protocol, runtime_checkable
 from urllib.parse import urlparse
 
 type Provider = Callable[[str, str], str]
+
+
+@runtime_checkable
+class ReportsTokens(Protocol):
+    """A provider that exposes the total tokens of its last call."""
+
+    last_total_tokens: int | None
 
 
 class ProviderError(Exception):
@@ -68,6 +76,7 @@ class OpenAIProvider:
         self.model = model
         self.spec = spec
         self.timeout = timeout
+        self.last_total_tokens: int | None = None
         # Build opener that refuses redirects
         self._opener = urllib.request.build_opener(NoRedirectHandler)
 

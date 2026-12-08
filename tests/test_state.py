@@ -657,3 +657,150 @@ def test_D4_R1_6_whitespace_only_edge_lines_match_exactly():
     diff = Diff(content=diff_content)
     assert not diff.contains("src/w.py", "    return 1\n  ", 2)
     assert not diff.contains("src/w.py", "  \n    return 1", 1)
+
+
+# ---------------------------------------------------------------- I3: G7
+
+
+def _g7_diff() -> Diff:
+    """One-file diff, new-file lines 1..20, with known anchors.
+
+    - 3: ``x = 10`` (G5 trap for ``x = 1``)
+    - 5-6: multi-line block ``def helper():`` / ``    pass_value = 6``
+    - 8 and 15: ``x = 1``
+    - 10 and 12: ``return x``
+    - 14: the secret
+    """
+    special = {
+        3: "x = 10",
+        5: "def helper():",
+        6: "    pass_value = 6",
+        8: "x = 1",
+        10: "return x",
+        12: "return x",
+        14: 'secret = "abc-123-hardcoded"',
+        15: "x = 1",
+    }
+    body = "".join(f"+{special.get(n, f'v{n:02d} = {n}')}\n" for n in range(1, 21))
+    return Diff(
+        "diff --git a/src/m.py b/src/m.py\n--- /dev/null\n+++ b/src/m.py\n@@ -0,0 +1,20 @@\n" + body
+    )
+
+
+def _f(line: int, evidence: str, file: str = "src/m.py") -> Finding:
+    return Finding(file=file, line=line, severity="high", claim="claim text", evidence=evidence)
+
+
+SECRET_EVIDENCE = 'secret = "abc-123-hardcoded"'
+
+
+class TestGroundingG7:
+    """D-I3-7 a D-I3-12 (docs/desenho/I3.md, item 1)."""
+
+    @pytest.mark.parametrize("reported", [13, 17])
+    def test_D_I3_7_reanchors_within_tolerance(self, reported):
+        """D-I3-7: evidence starting at 14, reported 13 or 17 -> kept with line 14."""
+        from review_graph.state import ground
+
+        result = ground([_f(reported, SECRET_EVIDENCE)], _g7_diff())
+
+        assert [f.line for f in result.kept] == [14]
+        assert result.reanchored == [{"file": "src/m.py", "line_reported": reported, "line": 14}]
+        assert result.dropped == []
+
+    def test_D_I3_7_exact_line_is_kept_unchanged(self):
+        """D-I3-7 (G7.4): reported line in M -> kept, not re-anchored."""
+        from review_graph.state import ground
+
+        result = ground([_f(14, SECRET_EVIDENCE)], _g7_diff())
+
+        assert [f.line for f in result.kept] == [14]
+        assert result.reanchored == []
+        assert result.dropped == []
+
+    def test_D_I3_8_out_of_tolerance_is_dropped(self):
+        """D-I3-8: distance 4 -> dropped, line_out_of_tolerance, matches_at [14]."""
+        from review_graph.state import ground
+
+        result = ground([_f(18, SECRET_EVIDENCE)], _g7_diff())
+
+        assert result.kept == []
+        assert result.reanchored == []
+        assert result.dropped == [
+            {
+                "file": "src/m.py",
+                "line": 18,
+                "severity": "high",
+                "reason": "line_out_of_tolerance",
+                "evidence_len": len(SECRET_EVIDENCE),
+                "matches_at": [14],
+            }
+        ]
+
+    def test_D_I3_9_tie_is_ambiguous(self):
+        """D-I3-9: matches at 10 and 12, reported 11 -> ambiguous_anchor."""
+        from review_graph.state import ground
+
+        result = ground([_f(11, "return x")], _g7_diff())
+
+        assert result.kept == []
+        assert [d["reason"] for d in result.dropped] == ["ambiguous_anchor"]
+        assert result.dropped[0]["matches_at"] == [10, 12]
+
+    def test_D_I3_9_single_nearest_wins(self):
+        """D-I3-9: matches at 10 and 12, reported 13 (distances 3 and 1) -> 12."""
+        from review_graph.state import ground
+
+        result = ground([_f(13, "return x")], _g7_diff())
+
+        assert [f.line for f in result.kept] == [12]
+        assert result.reanchored == [{"file": "src/m.py", "line_reported": 13, "line": 12}]
+
+    def test_D_I3_10_drop_reasons_without_matches(self):
+        """D-I3-10: file outside the diff, G1 and fabricated evidence."""
+        from review_graph.state import ground
+
+        findings = [
+            _f(14, SECRET_EVIDENCE, file="src/other.py"),
+            _f(14, " x"),
+            _f(14, "this exact string does not exist in the diff"),
+        ]
+        result = ground(findings, _g7_diff())
+
+        assert result.kept == []
+        assert [d["reason"] for d in result.dropped] == [
+            "file_not_in_diff",
+            "evidence_too_short",
+            "evidence_not_in_diff",
+        ]
+        assert all(d["matches_at"] == [] for d in result.dropped)
+        assert all("evidence" not in d and "claim" not in d for d in result.dropped)
+
+    def test_D_I3_11_multiline_anchor_is_first_line(self):
+        """D-I3-11: multi-line evidence starting at 5, reported 4 -> line 5."""
+        from review_graph.state import ground
+
+        result = ground([_f(4, "def helper():\n    pass_value = 6")], _g7_diff())
+
+        assert [f.line for f in result.kept] == [5]
+
+    def test_D_I3_12_anchor_lines_sorted_and_token_bounded(self):
+        """D-I3-12: ascending order; ``x = 1`` does not match ``x = 10`` (G5)."""
+        diff = _g7_diff()
+
+        assert diff.anchor_lines("src/m.py", "x = 1") == [8, 15]
+        assert diff.anchor_lines("src/m.py", "return x") == [10, 12]
+        assert diff.anchor_lines("src/m.py", "def helper():\n    pass_value = 6") == [5]
+        assert diff.anchor_lines("src/m.py", "not here at all") == []
+        assert diff.anchor_lines("src/other.py", "x = 1") == []
+
+    def test_keep_grounded_is_ground_kept(self):
+        """Item 1: keep_grounded == ground(...).kept, with the re-anchored line."""
+        from review_graph.state import ground, keep_grounded
+
+        findings = [_f(13, SECRET_EVIDENCE), _f(18, "return x")]
+
+        kept = keep_grounded(findings, _g7_diff())
+
+        assert kept == ground(findings, _g7_diff()).kept
+        assert [f.line for f in kept] == [14]

@@ -7,6 +7,9 @@ import json
 import os
 import re
 import sys
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, cast
 
@@ -110,6 +113,13 @@ def redact_model_spec(model_spec: str | None) -> str | None:
         return model_spec
 
 
+@contextmanager
+def open_saver(db: str) -> Iterator[SqliteSaver]:
+    """Open the checkpoint saver with the explicit msgpack allowlist (ADR-011)."""
+    raise NotImplementedError("open_saver (I3, item 6)")
+    yield  # pragma: no cover
+
+
 def run_command(
     diff_path: str | None = None,
     thread_id: str | None = None,
@@ -117,6 +127,9 @@ def run_command(
     reports_dir: str | None = None,
     human_decision: str | None = None,
     model: Provider | None = None,
+    by: str | None = None,
+    sha: str | None = None,
+    now: Callable[[], datetime] = lambda: datetime.now(UTC),
 ) -> dict | None:
     """Execute the review command.
 
@@ -209,7 +222,7 @@ def load_checkpoint(thread_id: str, checkpoint_dir: str) -> dict[str, Any] | Non
 __all__ = ["run_command", "load_checkpoint", "main"]
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
     """Main CLI entry point."""
     parser = argparse.ArgumentParser(prog="review", description="HITL Review Graph CLI")
     subparsers = parser.add_subparsers(dest="command", help="Commands")
@@ -227,6 +240,8 @@ def main() -> int:
     resume_parser.add_argument("thread", help="Thread ID")
     resume_parser.add_argument("--approve", action="store_true", help="Approve the review")
     resume_parser.add_argument("--reject", action="store_true", help="Reject the review")
+    resume_parser.add_argument("--by", help="Who decided (1-200 chars, no control chars)")
+    resume_parser.add_argument("--sha", help="Full SHA of the reviewed commit (40 hex)")
     resume_parser.add_argument("--checkpoint-dir", help="Override checkpoint directory")
     resume_parser.add_argument("--reports-dir", help="Override reports directory")
     resume_parser.add_argument("--model", help="Model provider specification")
@@ -237,7 +252,7 @@ def main() -> int:
     stats_parser.add_argument("--checkpoint-dir", help="Override checkpoint directory")
     stats_parser.add_argument("--reports-dir", help="Override reports directory")
 
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
     # Validate thread_id for all commands that use it
     thread_id = getattr(args, "thread", None)

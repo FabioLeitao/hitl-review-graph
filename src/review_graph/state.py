@@ -7,6 +7,15 @@ import re
 from dataclasses import dataclass, field
 from typing import Literal
 
+LINE_TOLERANCE = 3
+DropReason = Literal[
+    "file_not_in_diff",
+    "evidence_too_short",
+    "evidence_not_in_diff",
+    "line_out_of_tolerance",
+    "ambiguous_anchor",
+]
+
 
 @dataclass(frozen=True)
 class Finding:
@@ -167,6 +176,10 @@ class Diff:
                     return True
             return False
 
+    def anchor_lines(self, file: str, evidence: str) -> list[int]:
+        """Lines, ascending, where the evidence starts and matches by G1-G5; [] if none."""
+        raise NotImplementedError("anchor_lines (I3, G7)")
+
     def _is_word_char(self, c: str) -> bool:
         """Check if character is a word character (alphanumeric or underscore)."""
         return c.isalnum() or c == "_"
@@ -222,3 +235,17 @@ def keep_grounded(findings: list[Finding], diff: Diff) -> list[Finding]:
     - Match at the Finding's line number (if the line exists in the diff)
     """
     return [f for f in findings if diff.contains(f.file, f.evidence, f.line)]
+
+
+@dataclass(frozen=True)
+class GroundingResult:
+    """Outcome of G7 for a list of findings (never stored in the graph state)."""
+
+    kept: list[Finding]
+    reanchored: list[dict]
+    dropped: list[dict]
+
+
+def ground(findings: list[Finding], diff: Diff, tolerance: int = LINE_TOLERANCE) -> GroundingResult:
+    """Apply G1-G7: keep, re-anchor or drop each finding (docs/desenho/I3.md, item 1)."""
+    raise NotImplementedError("ground (I3, G7)")
