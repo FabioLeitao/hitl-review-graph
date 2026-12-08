@@ -221,6 +221,11 @@ class ReviewState:
     report: str | None = None
 
 
+def file_for_telemetry(file: str, diff: Diff) -> dict:
+    """``{"file": file}`` for a file of the diff, else ``{"file": None, "file_len": n}``."""
+    raise NotImplementedError
+
+
 def keep_grounded(findings: list[Finding], diff: Diff) -> list[Finding]:
     """Keep the grounded findings (G1-G7), with the line re-anchored: ``ground(...).kept``."""
     return ground(findings, diff).kept

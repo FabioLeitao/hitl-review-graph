@@ -894,3 +894,43 @@ class TestI4AnchorLines:
         assert diff.anchor_lines("big.py", "value_7 = 7") == [8]
         assert calls["contains"] == 0, calls
         assert 0 < calls["match_at"] <= 2000, calls
+
+
+# ---------------------------------------------------------------- I4.4
+
+_AUTH_DIFF = Diff(
+    "--- a/src/auth.py\n+++ b/src/auth.py\n@@ -0,0 +1,1 @@\n"
+    '+secret_key = "sk-12345-hardcoded-secret"\n'
+)
+
+
+class TestI4FileForTelemetry:
+    """D-I4-17 e D-I4-18: um `file` fora do diff não vai à telemetria (I4.4, ADR-015)."""
+
+    def test_D_I4_17_file_for_telemetry(self):
+        from review_graph.state import file_for_telemetry
+
+        assert file_for_telemetry("src/auth.py", _AUTH_DIFF) == {"file": "src/auth.py"}
+        assert file_for_telemetry("AKIA-not-a-file", _AUTH_DIFF) == {
+            "file": None,
+            "file_len": 15,
+        }
+
+    def test_D_I4_18_ground_drops_file_not_in_diff_without_its_text(self):
+        from review_graph.state import ground
+
+        finding = Finding(
+            file="AKIA-not-a-file",
+            line=1,
+            severity="high",
+            claim="leak",
+            evidence='secret_key = "sk-12345-hardcoded-secret"',
+        )
+
+        dropped = ground([finding], _AUTH_DIFF).dropped
+
+        assert len(dropped) == 1
+        item = dropped[0]
+        assert item["reason"] == "file_not_in_diff"
+        assert item["file"] is None and item["file_len"] == len("AKIA-not-a-file")
+        assert not any("AKIA" in str(value) for value in item.values()), item
