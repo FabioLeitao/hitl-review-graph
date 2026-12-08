@@ -1,0 +1,1 @@
+- [Convenções da aceitação](aceitacao-convencoes.md) — tests/test_acceptance_<id>.py, xfail strict, fake://, stub openai local, sem Docker
