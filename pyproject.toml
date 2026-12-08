@@ -49,6 +49,13 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel]
 packages = ["src/review_graph"]
 
+[tool.hatch.build.targets.sdist]
+exclude = [
+    ".claude/seguranca",
+    ".claude/revisao-cega",
+    ".ai-memory.toml",
+]
+
 [tool.uv]
 dev-dependencies = [
     "pytest>=8.0.0",
