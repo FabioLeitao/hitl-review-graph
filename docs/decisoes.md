@@ -157,3 +157,54 @@ As ADR-001 a ADR-007 são as decisões que estavam nos desenhos `docs/desenho/4.
   - o `write_report_node` e o comando novo `review show <id>` usam a mesma função. O `show` só lê o checkpoint e troca os caracteres de controle por `\xNN` antes de imprimir;
   - o stdout do `run` não muda.
 - **Consequências:** o que o humano vê no gate é, byte a byte, o que o approve grava (sem caracteres de controle). A telemetria por nó (`kept`) continua contando as repetições; só o `.md` deduplica.
+
+## ADR-017: o `.md` segue o umask
+
+- **Data:** 2026-12-08 · **Status:** aceita · **Decidiu:** arquiteto-senior (desenho I5, item I5.1, a partir da S1 da revisão do PR #38)
+- **Contexto:** desde a I4, o `.md` é escrito por um temporário e `os.replace` (ADR-013). O `NamedTemporaryFile` cria com `0600`, e o `os.replace` mantém esse modo. Medido em 2026-12-08: com umask `0022`, o `.md` saía `600` e o `.jsonl` `644`. Um consumidor com outro usuário ou grupo, num volume compartilhado, recebia `PermissionError`. Antes da I4, o `write_text` seguia o umask.
+- **Decisão:**
+  - o `.md` tem o modo `0o666 & ~umask`, igual ao do `.jsonl`, também na recuperação;
+  - o temporário é criado com `os.open(..., O_WRONLY | O_CREAT | O_EXCL, 0o666)`, que aplica o umask sem mexer nele (medido: `644`, `660` e `600` com `0022`, `0007` e `0077`);
+  - ler o umask com `os.umask(0)` e `os.umask(old)` fica proibido, porque o umask é do processo inteiro.
+  
+  Alternativa descartada: manter `600` de propósito, porque o `.md` traz o texto da evidência. A escolha de deixar o `.md` privado fica com quem roda, pelo umask (`077`).
+- **Consequências:** o `.md` e o `.jsonl` têm o mesmo modo. Um `.md` com segredo do diff fica legível para quem o umask permitir (pergunta 3 do desenho I5).
+
+## ADR-018: falhas do checkpoint SQLite sem traceback, e nada criado antes de as duas pastas servirem
+
+- **Data:** 2026-12-08 · **Status:** aceita (complementa a ADR-013) · **Decidiu:** arquiteto-senior (desenho I5, item I5.3, a partir da F1 da revisão do PR #38)
+- **Contexto:** `sqlite3.Error` não é `OSError`. Medido em 2026-12-08: um `checkpoints.db` inválido ou só de leitura fazia o `run`, o `resume` e o `show` saírem com traceback, e um `run` com a pasta do checkpoint inutilizável deixava a pasta de relatórios criada. O checkpoint está em WAL, e uma tentativa de escrita cria `-wal` e `-shm` com o modo do banco. Depois de consertados os três arquivos, o mesmo `resume` passa, porque a thread continua `waiting`.
+- **Decisão:**
+  - o `open_saver`, ponto único de abertura do checkpoint (ADR-011), converte todo `sqlite3.Error` (do `connect` e do corpo do `with`) em `ValueError("cannot use checkpoint <db>: <msg>")`. Nenhuma outra exceção é convertida;
+  - antes de criar qualquer pasta, o `run_command` confere se a pasta de relatórios e a do checkpoint podem ser usadas (existe e aceita escrita, ou o ancestral existente mais próximo aceita). Senão, `cannot write to reports dir` ou `cannot write to checkpoint dir`, saída 1, nada criado.
+- **Consequências:** o PA lê `cannot use checkpoint` como falha repetível, depois de consertado o banco. Os `-wal` e `-shm` que o SQLite cria ao lado de um banco existente ficam fora do "nada criado". Para root, a pré-checagem não vale, e a conversão continua cobrindo a falha.
+
+## ADR-019: o `show` escapa os controles de bidi e os invisíveis
+
+- **Data:** 2026-12-08 · **Status:** aceita (complementa a ADR-016) · **Decidiu:** arquiteto-senior (desenho I5, item I5.4, a partir da F2 da revisão do PR #38)
+- **Contexto:** o escape do `show` cobria só C0, DEL e C1. Medido em 2026-12-08: U+202E, U+2028, U+200B, U+2066, U+FEFF e U+00AD passavam crus, o que permite um claim visualmente enganoso no terminal ("Trojan Source").
+- **Decisão:**
+  - a classe escapada é explícita: `[\x00-\x08\x0b-\x1f\x7f-\x9f­؜​-‏ -‮⁠-⁤⁦-⁩﻿]`;
+  - até U+00FF, `\xNN`; acima, `\uNNNN`, com dígitos minúsculos;
+  - sem `unicodedata`: a categoria depende da tabela Unicode do Python e mudaria o resultado entre 3.12 e 3.13;
+  - o `.md` continua bruto.
+- **Consequências:** um emoji com ZWJ aparece decomposto no `show`. Sem os caracteres da classe, o `show` continua igual ao `.md`, byte a byte.
+
+## ADR-020: a cerca da evidência em linha própria, mais longa que as crases dela
+
+- **Data:** 2026-12-08 · **Status:** aceita · **Decidiu:** arquiteto-senior (desenho I5, item I5.5, a partir da F3 da revisão do PR #38 e do achado LOW da cyber)
+- **Contexto:** o `.md` escrevia `Evidence: ```` na mesma linha. Medido em 2026-12-08 com `markdown-it-py` (modo `commonmark`, ambiente efêmero): uma cerca precisa começar a linha, então a abertura não abria nada, e a linha de fechamento do primeiro achado abria um bloco que engolia o seguinte. Todo `.md` com dois achados ou mais já saía quebrado. Uma evidência com ```` ``` ```` também fechava a cerca antes da hora.
+- **Decisão:**
+  - `Evidence:` fica sozinha na linha, e a cerca vem na linha seguinte;
+  - a cerca tem `max(3, k + 1)` crases, com `k` a maior sequência de crases da evidência;
+  - o resto do formato não muda, e o `show` e o approve mudam juntos (ADR-016).
+- **Consequências:** o formato do `.md` muda para todos os relatórios (pergunta 1 do desenho I5). Se o PA ler o `.md` por posição de linha, a alternativa é manter a linha e só alongar a cerca, que não conserta a leitura em Markdown.
+
+## ADR-021: o `resume` recusa a thread com telemetria incompleta
+
+- **Data:** 2026-12-08 · **Status:** aceita (complementa a ADR-013) · **Decidiu:** arquiteto-senior (desenho I5, item I5.6, a partir da F4 da revisão do PR #38)
+- **Contexto:** a ADR-013 chama de terminal a thread de um `run` que falhou com `cannot write telemetry`, mas isso era só uma convenção. Medido em 2026-12-08: com linhas de nó faltando ou sem `.jsonl`, o `resume --approve` saía 0, e o PA que ignorasse a mensagem aprovava uma thread com telemetria incompleta. Um `run` sem `--model` para no gate sem `.jsonl` e com `metrics` vazio.
+- **Decisão:**
+  - numa thread `waiting`, o `resume` exige uma linha de nó válida (`event` igual a `node` ou ausente) para cada nó de `metrics` que está em `MODEL_NODES`. Senão, saída 1 com `thread <id> has incomplete telemetry; use a new thread`, sem escrever nada;
+  - a checagem é só de leitura, vem depois da recusa por `incomplete` e por veredito e não vale para `decided` (a recuperação da ADR-013 não muda), nem para `show` e `stats`.
+- **Consequências:** a thread de telemetria incompleta passa a ser terminal de fato, e o PA tem um prefixo novo para conhecer. Um `run` sem modelo continua aprovável. Protótipo de 2026-12-08: a suíte inteira passou com a recusa.
