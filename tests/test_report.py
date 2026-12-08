@@ -8,8 +8,8 @@ from review_graph.state import Diff, Finding
 ROOT = Path(__file__).parent.parent
 DIFF = Diff((ROOT / "examples" / "vulnerable.diff").read_text())
 NODES = ("reviewer", "security", "adversarial")
-DECISIONS = dict.fromkeys(NODES, "ok")
-METRICS = {n: {"attempts": 1} for n in NODES}
+DECISIONS: dict[str, str] = dict.fromkeys(NODES, "ok")
+METRICS: dict[str, dict] = {n: {"attempts": 1} for n in NODES}
 SECRET = 'secret_key = "sk-12345-hardcoded-secret"'
 QUERY = "query = f\"SELECT * FROM users WHERE token = '{token}'\""
 
