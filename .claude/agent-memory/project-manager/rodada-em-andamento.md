@@ -7,7 +7,7 @@ metadata:
 
 Rodada 1 fechada em 2026-12-07: PR #6 (I2, issue #4) mesclado em ccdc98e. Custo US$ 62,80 (Claude) + externos em franquia (docs/custos.md).
 
-**Rodada 2 fechada** (PRs #9 e #10 mesclados). **Rodada 3 (2026-12-07):** QA na #11 (renomear testes A4-C4-3/4 obsoletos). Quando a #11 entrar, fechar a #4 (sem xfail pendente no main).
+**Rodada 3 fechada (2026-12-08):** v0.1.0 publicada (tag assinada em a7b5777, Release com wheel e sdist). PyPI/TestPyPI só o operador. I2 (#4) fechada. Abertas: #8 (follow-ups de revisão), #18 (sdist por only-include). Memória do revisor-cego tem linha errada (project_release_prs.md:11, 'sdist sem exclude'): corrigir. Defeito do framework a reportar: revisor-cego.md:67 aponta memória para revisor-senior e manda push no main; builder faz polling com sleep.
 
 **Pendente (anterior):**
 - #8 [I2-followup]: sugestões abertas (S16, S2-S4, S7, S8, S10-S13, S15, chave `mcp_tool_calls` fora do contrato, README com `http://<gateway>`).
