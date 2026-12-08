@@ -2,7 +2,13 @@
 
 from __future__ import annotations
 
+import mcp.client.stdio  # noqa: F401
 import pytest
+
+# ``stdio_client`` binds ``errlog=sys.stderr`` when the module is first imported. Importing
+# it here, under pytest's session-wide capture, keeps that default a real, open file; a
+# first import inside a test with capsys/capfd would bind a stream that is gone (or has no
+# fileno) for the tests that come after it.
 
 
 @pytest.fixture(autouse=True)

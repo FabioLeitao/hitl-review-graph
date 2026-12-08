@@ -1152,7 +1152,7 @@ class TestI4ReadDiff:
     """D-I4-13 e D-I4-14: leitura do diff antes de criar qualquer coisa (I4.2, I4.7)."""
 
     @pytest.mark.parametrize("case", ["missing", "directory", "latin1", "unreadable"])
-    def test_D_I4_13_bad_diff_exits_1_and_creates_nothing(self, tmp_path: Path, capsys, case):
+    def test_D_I4_13_bad_diff_exits_1_and_creates_nothing(self, tmp_path: Path, capfd, case):
         if case == "unreadable":
             _skip_if_root()
         diff = tmp_path / "input.diff"
@@ -1174,7 +1174,7 @@ class TestI4ReadDiff:
             code = _main(
                 ["run", str(diff), "--thread", t.id, *t.dirs(), "--model", f"fake://{QUICKSTART}"]
             )
-            err = capsys.readouterr().err
+            err = capfd.readouterr().err
             assert code == 1, err
             assert f"{message}{diff}" in err, err
             assert "Traceback" not in err
@@ -1208,7 +1208,7 @@ def _node_line(thread: str, node: str) -> str:
 class TestI4Stats:
     """D-I4-21 a D-I4-23: leitor único e tolerante do .jsonl (I4.8)."""
 
-    def test_D_I4_21_stats_ignores_invalid_lines(self, tmp_path: Path, capsys):
+    def test_D_I4_21_stats_ignores_invalid_lines(self, tmp_path: Path, capfd):
         reports = tmp_path / "reports"
         reports.mkdir()
         lines = [_node_line("t", "reviewer"), "[1]", '"x"', "{cortado", "null"]
@@ -1216,19 +1216,19 @@ class TestI4Stats:
 
         code = _main(["stats", "t", "--reports-dir", str(reports)])
 
-        out, err = capsys.readouterr()
+        out, err = capfd.readouterr()
         assert code == 0, err
         assert out == "node\tattempts\tlatency_ms\ttokens\tresult\nreviewer\t1\t5\t\tok\n"
         assert "review: ignored 4 invalid line(s) in t.jsonl" in err
 
-    def test_D_I4_22_stats_with_only_invalid_lines(self, tmp_path: Path, capsys):
+    def test_D_I4_22_stats_with_only_invalid_lines(self, tmp_path: Path, capfd):
         reports = tmp_path / "reports"
         reports.mkdir()
         (reports / "t.jsonl").write_text("[1]\n{cortado\nnull\n")
 
         code = _main(["stats", "t", "--reports-dir", str(reports)])
 
-        err = capsys.readouterr().err
+        err = capfd.readouterr().err
         assert code == 1
         assert "review: no stats for thread t" in err
         assert "Traceback" not in err
@@ -1243,3 +1243,55 @@ class TestI4Stats:
 
         assert events == [{"n": 1}, {"n": 3}, {"n": 2}]
         assert ignored == 2
+
+
+def _decision_line(thread: str, decision: str = "approve") -> str:
+    event = {"schema": 1, "event": "human_decision", "thread_id": thread, "node": "human_gate"}
+    return json.dumps({**event, "decision": decision, "by": None, "sha": None, "ts": "x"})
+
+
+class TestI4EvidenceIdentity:
+    """D-I4-10 a D-I4-12: a evidência também identifica a thread (I4.6, ADR-014)."""
+
+    @pytest.mark.parametrize("left", ["jsonl", "md"])
+    def test_D_I4_10_run_refuses_thread_with_evidence(self, tmp_path: Path, capfd, left):
+        t = _Thread(tmp_path, "pr30-a1b2c3d4")
+        t.reports.mkdir()
+        path = t.jsonl if left == "jsonl" else t.md
+        path.write_text(_node_line(t.id, "reviewer") + "\n")
+        before = path.read_bytes()
+
+        code = _main(
+            ["run", str(t.diff), "--thread", t.id, *t.dirs(), "--model", f"fake://{QUICKSTART}"]
+        )
+
+        assert code == 1
+        assert f"review: thread {t.id} already exists" in capfd.readouterr().err
+        assert path.read_bytes() == before
+        assert not t.ckpt.exists()
+
+    def test_D_I4_11_resume_refuses_waiting_thread_with_verdict(self, tmp_path: Path, capfd):
+        from review_graph.cli import thread_status
+
+        t = _Thread(tmp_path, "pr30-b2c3d4e5")
+        t.run()
+        with t.jsonl.open("a") as f:
+            f.write(_decision_line(t.id) + "\n")
+        before = t.jsonl.read_bytes()
+
+        code = _main(["resume", t.id, "--approve", *t.dirs()])
+
+        assert code == 1
+        assert f"review: thread {t.id} is not waiting at human_gate" in capfd.readouterr().err
+        assert thread_status(t.id, str(t.ckpt)) == "waiting"
+        assert t.jsonl.read_bytes() == before
+        assert not t.md.exists()
+
+    def test_D_I4_12_adr_012_refusals_keep_their_messages(self, tmp_path: Path, capfd):
+        t = _Thread(tmp_path, "pr30-c3d4e5f6")
+        t.run()
+        assert _main(["run", str(t.diff), "--thread", t.id, *t.dirs()]) == 1
+        assert f"review: thread {t.id} already exists" in capfd.readouterr().err
+        t.resume("approve")
+        assert _main(["resume", t.id, "--approve", *t.dirs()]) == 1
+        assert f"review: thread {t.id} is not waiting at human_gate" in capfd.readouterr().err
