@@ -511,7 +511,6 @@ class TestI3Integration:
         prep(stats, "stats")
         assert_stats_three_node_rows(stats.stdout)
 
-    @pending
     def test_A_I3_11_second_resume_is_refused(self, ws: Workspace):
         """A-I3-11 [novo] (R12): a second resume on a decided thread exits 1 with
         'is not waiting at human_gate' and changes neither the .jsonl nor the .md."""
@@ -526,7 +525,6 @@ class TestI3Integration:
         assert ws.jsonl(thread).read_bytes() == jsonl_before
         assert (ws.reports / f"{thread}.md").read_bytes() == md_before
 
-    @pending
     @pytest.mark.parametrize("state", ["stopped_at_gate", "decided"])
     def test_A_I3_11_second_run_is_refused(self, ws: Workspace, state: str):
         """A-I3-11 [novo] (R12): a second run on the same thread exits 1 with
@@ -566,7 +564,6 @@ class TestI3Integration:
             assert isinstance(e.get("dropped_findings"), list), e
         assert SECRET not in ws.jsonl("demo1").read_text()
 
-    @pending
     def test_A_I3_13_strict_msgpack_resume_works_without_warnings(self, tmp_path: Path):
         """A-I3-13 [novo] (R9): with LANGGRAPH_STRICT_MSGPACK=true the quickstart run and
         resume --approve exit 0 and the report has three findings; no step (with or

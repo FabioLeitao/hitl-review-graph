@@ -6,13 +6,15 @@ import argparse
 import json
 import os
 import re
+import sqlite3
 import sys
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, Literal, cast
 
+from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
 from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.types import Command
 
@@ -154,11 +156,49 @@ def redact_model_spec(model_spec: str | None) -> str | None:
         return model_spec
 
 
+ALLOWED_MSGPACK_MODULES = [("review_graph.state", "Diff"), ("review_graph.state", "Finding")]
+type ThreadStatus = Literal["unknown", "waiting", "decided"]
+
+
+def checkpoint_db_path(checkpoint_dir: str | None) -> Path:
+    """Path of ``checkpoints.db``, without creating anything."""
+    db_dir = Path(checkpoint_dir) if checkpoint_dir is not None else get_checkpoint_dir()
+    return db_dir / "checkpoints.db"
+
+
 @contextmanager
 def open_saver(db: str) -> Iterator[SqliteSaver]:
-    """Open the checkpoint saver with the explicit msgpack allowlist (ADR-011)."""
-    raise NotImplementedError("open_saver (I3, item 6)")
-    yield  # pragma: no cover
+    """Open the checkpoint saver with the explicit msgpack allowlist (ADR-011).
+
+    The single opening point of the checkpoint; the connection is closed on failure too.
+    Every new type stored in the graph state must enter ``ALLOWED_MSGPACK_MODULES``.
+    """
+    conn = sqlite3.connect(db, check_same_thread=False)
+    try:
+        yield SqliteSaver(
+            conn, serde=JsonPlusSerializer(allowed_msgpack_modules=ALLOWED_MSGPACK_MODULES)
+        )
+    finally:
+        conn.close()
+
+
+def thread_status(thread_id: str, checkpoint_dir: str | None) -> ThreadStatus:
+    """Where a thread stands, without creating the checkpoint dir or database.
+
+    unknown: no checkpoint; waiting: paused at human_gate; decided: anything else.
+    """
+    db = checkpoint_db_path(checkpoint_dir)
+    if not db.is_file():
+        return "unknown"
+    with open_saver(str(db)) as saver:
+        snapshot = create_review_graph(checkpointer=saver).get_state(
+            {"configurable": {"thread_id": thread_id}}
+        )
+    if not snapshot.values:
+        return "unknown"
+    if snapshot.next == ("human_gate",):
+        return "waiting"
+    return "decided"
 
 
 def run_command(
@@ -189,12 +229,21 @@ def run_command(
     validate_by(by)
     validate_sha(sha)
 
+    # One human decision per thread (ADR-012); checked before anything is created.
+    status = thread_status(thread_id, checkpoint_dir)
+    if human_decision is None and status != "unknown":
+        raise ValueError(f"thread {thread_id} already exists")
+    if human_decision is not None and status == "unknown":
+        raise ValueError(f"unknown thread: {thread_id}")
+    if human_decision is not None and status == "decided":
+        raise ValueError(f"thread {thread_id} is not waiting at human_gate")
+
     # Initialize paths
     checkpoint_path = resolve_checkpoint_db(checkpoint_dir)
     reports_path = resolve_reports_dir(reports_dir)
 
     # Create graph with checkpointer
-    with SqliteSaver.from_conn_string(checkpoint_path) as saver:
+    with open_saver(checkpoint_path) as saver:
         graph = create_review_graph(checkpointer=saver, model=model, diff_path=diff_path)
 
         # Determine if this is a resume
@@ -257,12 +306,11 @@ def load_checkpoint(thread_id: str, checkpoint_dir: str) -> dict[str, Any] | Non
 
     Returns the state dict or None if not found.
     """
-    checkpoint_path = resolve_checkpoint_db(checkpoint_dir)
-    db_path = Path(checkpoint_path)
-    if not db_path.exists():
+    db_path = checkpoint_db_path(checkpoint_dir)
+    if not db_path.is_file():
         return None
 
-    with SqliteSaver.from_conn_string(str(db_path)) as saver:
+    with open_saver(str(db_path)) as saver:
         checkpoint = saver.get_tuple({"configurable": {"thread_id": thread_id}})
         if checkpoint:
             return cast(dict[str, Any], checkpoint.checkpoint)
@@ -356,10 +404,7 @@ def main(argv: list[str] | None = None) -> int:
             validate_by(args.by)
             validate_sha(args.sha)
             model = load_provider(args.model) if args.model else None
-            if load_checkpoint(args.thread, args.checkpoint_dir) is None:
-                sys.stderr.write(f"review: unknown thread: {args.thread}\n")
-                return 1
-            result = run_command(
+            run_command(
                 thread_id=args.thread,
                 checkpoint_dir=args.checkpoint_dir,
                 reports_dir=args.reports_dir,
