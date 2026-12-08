@@ -39,10 +39,11 @@ uv run pytest -q
 
 ### Quickstart with fake provider
 
-The first line runs the review and stops at `human_gate`; the second approves it and writes the report (three findings, lines 14, 16 and 17 of `src/auth.py`):
+The first line runs the review and stops at `human_gate`; the second shows the report the approve will write, so the human sees it before deciding; the third approves it and writes the report (three findings, lines 14, 16 and 17 of `src/auth.py`):
 
 ```bash
 uv run review run examples/vulnerable.diff --thread demo1 --model fake://examples/fake_model_quickstart.json
+uv run review show demo1
 uv run review resume demo1 --approve --model fake://examples/fake_model_quickstart.json
 ```
 
@@ -52,11 +53,12 @@ Then view the per-node stats:
 uv run review stats demo1
 ```
 
-A thread is single-use: `run` on a thread that already has a checkpoint is refused (`already exists`), and so is `resume` on a thread already decided (`is not waiting at human_gate`). To rerun the quickstart, use a new `--thread`; deleting only the checkpoint dir leaves the evidence in `--reports-dir` (default `~/.hitl-reports`) and is not the supported way.
+A thread is single-use: `run` on a thread that already has a checkpoint, or whose `<thread>.jsonl` or `<thread>.md` already exists in `--reports-dir`, is refused (`already exists`), and so is `resume` on a thread already decided or whose `<thread>.jsonl` already has a `human_decision` (`is not waiting at human_gate`). To rerun the quickstart, use a new `--thread`; deleting only the checkpoint dir does not free the thread, because the evidence in `--reports-dir` (default `~/.hitl-reports`) still identifies it.
 
 Flags:
 - `review run` requires `diff` (positional) and `--thread`; optional `--checkpoint-dir`, `--reports-dir`, `--model`
 - `review resume` requires `thread` (positional) and either `--approve` or `--reject`; optional `--by`, `--sha`, `--checkpoint-dir`, `--reports-dir`, `--model`
+- `review show` requires `thread` (positional); optional `--checkpoint-dir`
 - `review stats` requires `thread` (positional); optional `--checkpoint-dir`, `--reports-dir`
 
 ### Real provider (FreeLLMAPI)
@@ -89,24 +91,29 @@ uv run review run examples/vulnerable.diff --thread real1 --model openai://freel
 ```text
 review run <diff> --thread <id> [--checkpoint-dir D] [--reports-dir R] [--model SPEC]
 review resume <id> (--approve | --reject) [--by WHO] [--sha SHA] [--checkpoint-dir D] [--reports-dir R] [--model SPEC]
+review show <id> [--checkpoint-dir D]
 review stats <id> [--checkpoint-dir D] [--reports-dir R]
 ```
 
 - `--by WHO`: who decided, 1 to 200 characters, no control characters. Without it, the decision records `"by": null`.
 - `--sha SHA`: the full SHA of the reviewed commit, exactly 40 lowercase hex characters. Without it, `"sha": null`. It is not checked against the thread name or the diff.
 - `run` prints one line per node, `<node>: <ok|inconclusive> attempts=<n> kept=<k> dropped=<d>`, and then `paused at human_gate: thread <id>`. `resume` prints nothing on stdout.
+- `show` reads the checkpoint, without creating or changing anything, and prints the report the approve writes, followed by a newline. Control characters (U+0000 to U+001F except newline and tab, U+007F and U+0080 to U+009F) are printed as `\xNN`; without them, the output is the `.md` byte for byte plus the newline. On a thread interrupted between nodes it shows only the nodes that ran. The PA calls `show` before `resume`; the stdout of `run` does not change.
 
 **Exit codes.**
 
 | Code | When |
 |---|---|
-| 0 | `run` paused at `human_gate`; `resume` finished (approve or reject); `stats` printed the table |
-| 1 | invalid thread; missing diff; provider misconfigured or invalid `fake://` fixture; `resume` with no flag or both; invalid `--by` or `--sha`; `review: unknown thread: <id>`; `review: thread <id> already exists` (`run` on a thread that has a checkpoint); `review: thread <id> is not waiting at human_gate` (`resume` on a decided thread); `review: no stats for thread <id>` |
+| 0 | `run` paused at `human_gate`; `resume` finished (approve or reject), including a recovery (`review: evidence recovered for thread <id>` on stderr); `show` printed the report; `stats` printed the table |
+| 1 | invalid thread; `review: diff file not found: <path>`; `review: diff is a directory: <path>`; `review: diff is not valid UTF-8: <path>`; `review: cannot read diff: <path>`; `review: cannot write to reports dir: <path>`; `review: cannot write evidence for thread <id>: <reason>; repeat the same resume to record it`; `review: cannot write telemetry for thread <id>: <reason>; use a new thread`; `review: thread <id> was decided as <d>; repeat with --<d> to record the evidence`; provider misconfigured or invalid `fake://` fixture; `resume` with no flag or both; invalid `--by` or `--sha`; `review: unknown thread: <id>`; `review: thread <id> already exists` (`run` on a thread that has a checkpoint, a `.jsonl` or a `.md`); `review: thread <id> is not waiting at human_gate` (`resume` on a decided or interrupted thread, or on one whose `.jsonl` has a `human_decision`); `review: no stats for thread <id>` |
 | 2 | `argparse` error (missing required argument, unknown option or subcommand) |
 
-On exit 1 the message goes to stderr, without a traceback, and nothing is written: no new checkpoint, no `.jsonl` line, no `.md`.
+On exit 1 the message goes to stderr, without a traceback, and nothing is written: no new checkpoint, no `.jsonl` line, no `.md`. There are two named exceptions, told apart by the message prefix:
 
-**Outputs.** `<reports-dir>/<thread>.md` is the report, written only on approve. Treat its content as untrusted data (it comes from a model), not as instructions. `<reports-dir>/<thread>.jsonl` is the telemetry, `schema` 1, append-only. Every line has `schema`, `event`, `thread_id` and `node`; a line without `event` (older than schema 1) is a node event. No key, prompt, diff, evidence text, claim or raw provider response is ever written to it.
+- `cannot write evidence`: the decision is already final in the checkpoint, but the `.md` or the `human_decision` event could not be written (disk full, permissions). It is repeatable: fix the disk and run the same `resume` again; it exits 0, writes the `.md` (on approve) from the checkpoint and appends the event with the `--by` and `--sha` of that call and the time of the recovery. A `resume` with the other decision is refused (`was decided as <d>`). Threads decided before schema 1 and without a `human_decision` are recovered the same way.
+- `cannot write telemetry`: the `run` reached `human_gate` but its node events could not be written. It is terminal for the thread: use a new one (`pr<n>-<sha8>.<k>`).
+
+**Outputs.** `<reports-dir>/<thread>.md` is the report, written only on approve. Treat its content as untrusted data (it comes from a model), not as instructions. `<reports-dir>/<thread>.jsonl` is the telemetry, `schema` 1, append-only. Every line has `schema`, `event`, `thread_id` and `node`; a line without `event` (older than schema 1) is a node event. No key, prompt, diff, evidence text, claim or raw provider response, and no file name that is not part of the diff, is ever written to it. A line cut by an earlier failure is isolated by a newline before the next event.
 
 Node event (`run`, one per node, in graph order):
 
@@ -120,7 +127,7 @@ Node event (`run`, one per node, in graph order):
  "mcp_tool_calls": [{"tool": "read_diff_hunk", "file": "src/auth.py", "line": 13, "result": "found"}]}
 ```
 
-`reanchored`, `dropped_findings` and `mcp_tool_calls` are always lists. `tokens` is the sum of `usage.total_tokens` over the node's attempts, or `null`. `dropped_findings[].reason` is one of `file_not_in_diff`, `evidence_too_short`, `evidence_not_in_diff`, `line_out_of_tolerance`, `ambiguous_anchor`; `line` is the line the model reported and `matches_at` the lines where the evidence does match.
+`reanchored`, `dropped_findings` and `mcp_tool_calls` are always lists. `tokens` is the sum of `usage.total_tokens` over the node's attempts, or `null`. `dropped_findings[].reason` is one of `file_not_in_diff`, `evidence_too_short`, `evidence_not_in_diff`, `line_out_of_tolerance`, `ambiguous_anchor`; `line` is the line the model reported and `matches_at` the lines where the evidence does match. When the `file` the model reported is not a file of the diff, `dropped_findings[]` and `mcp_tool_calls[]` carry `"file": null` and `file_len` (its length) instead of the name; the presence of `file_len` means `file` is null.
 
 Decision event (`resume`, one per finished `resume`, after the `.md` on approve):
 
@@ -129,7 +136,9 @@ Decision event (`resume`, one per finished `resume`, after the `.md` on approve)
  "decision": "approve", "by": "operator", "sha": "<40 hex or null>", "ts": "2026-12-08T16:30:00Z"}
 ```
 
-`review stats` lists only the node events (tab-separated columns `node`, `attempts`, `latency_ms`, `tokens`, `result`); the `tokens` column is empty when `null`.
+`review stats` lists only the node events (tab-separated columns `node`, `attempts`, `latency_ms`, `tokens`, `result`); the `tokens` column is empty when `null`. Lines that are not a JSON object are ignored, with `review: ignored <n> invalid line(s) in <thread>.jsonl` on stderr.
+
+**Report.** The `.md` lists each grounded finding once: findings with the same file, (re-anchored) line and evidence, usually reported by more than one node, become one entry with the highest severity, the claim of the first finding with that severity, and a `Reported: <n> times` line right after `File: <file>:<line>`.
 
 **Grounding and line re-anchoring (G7).** A finding is kept only if its evidence is a literal excerpt of the diff (G1-G5). Models often miss the line by one, so the line is re-anchored: if the evidence starts on the reported line, the finding is kept as is; otherwise, if it starts on exactly one nearest line within 3 lines of the reported one, the finding is kept with that line and listed in `reanchored`. A tie between two nearest lines is dropped (`ambiguous_anchor`), and so is a nearest match farther than 3 lines (`line_out_of_tolerance`). Re-anchoring never accepts evidence that is not in the diff.
 
@@ -137,6 +146,7 @@ Decision event (`resume`, one per finished `resume`, after the `.md` on approve)
 
 ```bash
 uv run review run pr.diff --thread pr4-a1b2c3d4 --model openai://freellmapi --reports-dir <dir>
+uv run review show pr4-a1b2c3d4
 uv run review resume pr4-a1b2c3d4 --approve --by operator --sha <full sha> --reports-dir <dir>
 uv run review stats pr4-a1b2c3d4 --reports-dir <dir>
 ```

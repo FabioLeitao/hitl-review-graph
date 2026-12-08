@@ -379,7 +379,6 @@ class TestI4Report:
 
 
 class TestI4Docs:
-    @pending
     def test_A_I4_13_readmes_document_i4(self):
         """A-I4-13 (docs, #34 and item 9): both READMEs carry `review show <id>`, the new
         error messages and `file_len`, and the quickstart line `uv run review show demo1`."""
