@@ -1,0 +1,2 @@
+- [Pontos frágeis](pontos-frageis.md) — grounding ±1 do modelo real, allowlist msgpack, thread imutável, estado do gate
+- [Desenhos corrigidos](desenhos-corrigidos.md) — I3 v1 especificava o que já existia; marcar [novo]/[guarda]
