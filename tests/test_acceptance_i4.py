@@ -179,7 +179,6 @@ def _approve_with_md_as_dir(ws: Workspace, thread: str) -> subprocess.CompletedP
 
 
 class TestI4Evidence:
-    @pending
     def test_A_I4_1_evidence_write_failure_is_repeatable(self, ws: Workspace):
         """A-I4-1 (I4.1, #25): with <thread>.md as a directory, resume --approve exits 1
         with `cannot write evidence` and no traceback; after removing the directory the
@@ -198,7 +197,6 @@ class TestI4Evidence:
         assert len(report_findings(text)) == 3, text
         assert len(ws.decisions(thread)) == 1, ws.jsonl(thread).read_text()
 
-    @pending
     def test_A_I4_2_recovery_refuses_a_different_decision(self, ws: Workspace):
         """A-I4-2 (I4.1, #25): in the state of A-I4-1, before removing the directory,
         resume --reject exits 1 with `was decided as approve`."""
@@ -211,7 +209,6 @@ class TestI4Evidence:
 
 
 class TestI4DiffReading:
-    @pending
     def test_A_I4_3_missing_diff_creates_nothing(self, tmp_path: Path):
         """A-I4-3 (I4.2, #26): run with a missing diff and missing --checkpoint-dir and
         --reports-dir exits 1 with `diff file not found`; neither dir is created."""
@@ -222,7 +219,6 @@ class TestI4DiffReading:
         assert not ws.ckpt.exists(), "checkpoint dir created"
         assert not ws.reports.exists(), "reports dir created"
 
-    @pending
     def test_A_I4_4_diff_directory(self, tmp_path: Path):
         """A-I4-4 (I4.7, #31): a run whose diff is a directory exits 1 with
         `review: diff is a directory:`, no traceback, and creates no dir."""
@@ -236,7 +232,6 @@ class TestI4DiffReading:
         assert not ws.ckpt.exists(), "checkpoint dir created"
         assert not ws.reports.exists(), "reports dir created"
 
-    @pending
     def test_A_I4_5_diff_not_utf8(self, tmp_path: Path):
         """A-I4-5 (I4.7, #31): a run with a Latin-1 diff exits 1 with
         `review: diff is not valid UTF-8:` and creates no dir."""
@@ -255,7 +250,6 @@ class TestI4DiffReading:
 
 
 class TestI4ThreadIdentity:
-    @pending
     @pytest.mark.parametrize("left", ["jsonl_and_md", "md_only"])
     def test_A_I4_6_run_refuses_thread_with_evidence(self, ws: Workspace, left: str):
         """A-I4-6 (I4.6, #30): after the quickstart up to --approve, deleting only the
@@ -278,7 +272,6 @@ class TestI4ThreadIdentity:
         else:
             assert ws.jsonl("demo1").read_bytes() == jsonl_before
 
-    @pending
     def test_A_I4_7_resume_refuses_waiting_thread_with_verdict(self, tmp_path: Path):
         """A-I4-7 (I4.6, #30): a waiting thread (checkpoint B, reports R2) into whose R2
         the .jsonl of a same-named thread already approved in R1 is copied: resume
@@ -299,7 +292,6 @@ class TestI4ThreadIdentity:
 
 
 class TestI4Telemetry:
-    @pending
     def test_A_I4_8_file_outside_diff_not_in_jsonl(self, ws: Workspace):
         """A-I4-8 (I4.4, #28): run with fake_model_file_leak.json and vulnerable.diff.
         The .jsonl does not contain LEAK-7f3a-not-a-path; the reviewer event has a
@@ -320,7 +312,6 @@ class TestI4Telemetry:
         assert len(calls) == 1, calls
         assert "file" in calls[0] and calls[0]["file"] is None, calls[0]
 
-    @pending
     def test_A_I4_9_stats_ignores_invalid_lines(self, ws: Workspace):
         """A-I4-9 (I4.8, #32): after a quickstart, appending `[1]` and `{cortado` to the
         .jsonl, stats exits 0 with the three node rows and stderr has
@@ -341,7 +332,6 @@ class TestI4Telemetry:
 
 
 class TestI4Report:
-    @pending
     def test_A_I4_10_report_deduplicates_findings(self, ws: Workspace):
         """A-I4-10 (I4.9, #33): run and resume --approve with
         fake_model_real_round_off_by_one.json: the .md has exactly two `File:` lines
@@ -359,7 +349,6 @@ class TestI4Report:
             nxt = lines[i + 1] if i + 1 < len(lines) else ""
             assert nxt == "Reported: 3 times", (lines[i], nxt)
 
-    @pending
     def test_A_I4_11_show_prints_the_report_approve_writes(self, ws: Workspace):
         """A-I4-11 (I4.10, #34): after the quickstart run, show exits 0 with three
         `File:` lines; resume --approve then writes a .md equal to show's stdout
@@ -378,7 +367,6 @@ class TestI4Report:
         assert "unknown thread" in res.stderr, show_res(res)
         assert not ghost.ckpt.exists(), "show created the checkpoint dir"
 
-    @pending
     def test_A_I4_12_show_escapes_control_characters(self, ws: Workspace):
         """A-I4-12 (I4.10, #34): run with fake_model_control_chars.json; show's stdout
         does not contain the byte \\x1b and contains the text `\\x1b[31m`."""
@@ -391,7 +379,6 @@ class TestI4Report:
 
 
 class TestI4Docs:
-    @pending
     def test_A_I4_13_readmes_document_i4(self):
         """A-I4-13 (docs, #34 and item 9): both READMEs carry `review show <id>`, the new
         error messages and `file_len`, and the quickstart line `uv run review show demo1`."""

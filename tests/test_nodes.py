@@ -255,3 +255,24 @@ def test_D_I3_16_tokens_none_without_attribute_or_with_bool():
             return '{"findings": []}'
 
     assert call_node_model("reviewer", "prompt", BoolProvider()).tokens is None
+
+
+def test_D_I4_19_mcp_tool_call_of_file_outside_the_diff_has_no_name():
+    """D-I4-19: the reviewer records the MCP call with file None and file_len (I4.4)."""
+    from review_graph.graph import ReviewState
+
+    diff_path = Path(__file__).parent.parent / "examples" / "vulnerable.diff"
+    finding = {**VALID_FINDING, "file": "AKIA-not-a-file", "evidence": "return user"}
+
+    def provider(node: str, prompt: str) -> str:
+        findings = [finding] if node == "reviewer" else []
+        return json.dumps({"findings": findings})
+
+    node = make_model_node("reviewer", provider, str(diff_path))
+    state = ReviewState(diff=Diff(diff_path.read_text()), thread_id="t")
+
+    calls = node(state)["metrics"]["reviewer"]["mcp_tool_calls"]
+
+    assert len(calls) == 1
+    assert calls[0]["file"] is None and calls[0]["file_len"] == len("AKIA-not-a-file")
+    assert "AKIA" not in json.dumps(calls)

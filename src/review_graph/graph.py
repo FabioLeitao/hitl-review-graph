@@ -14,6 +14,8 @@ from langgraph.graph import StateGraph
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.types import interrupt
 
+from review_graph.report import render_report
+
 # Import from state
 from review_graph.state import Diff, Finding, keep_grounded
 
@@ -137,23 +139,6 @@ def route_from_human_gate(state: ReviewState) -> str:
 
 
 def write_report_node(state: ReviewState) -> ReviewState:
-    """Write the final report from findings."""
-    grounded_findings = keep_grounded(state.findings, state.diff)
-
-    report_lines = ["# Code Review Report\n"]
-    if grounded_findings:
-        for finding in grounded_findings:
-            report_lines.append(f"## {finding.severity.upper()}: {finding.claim}")
-            report_lines.append(f"File: {finding.file}:{finding.line}")
-            report_lines.append(f"Evidence: ```\n{finding.evidence}\n```")
-            report_lines.append("")
-    else:
-        report_lines.append("No valid findings to report.")
-
-    if state.decisions:
-        report_lines.append("\n## Node status")
-        for node, status in state.decisions.items():
-            report_lines.append(f"- {node}: {status} (attempts: {state.metrics[node]['attempts']})")
-
-    state.report = "\n".join(report_lines)
+    """Write the final report from findings (``render_report``, ADR-016)."""
+    state.report = render_report(state.findings, state.diff, state.decisions, state.metrics)
     return state

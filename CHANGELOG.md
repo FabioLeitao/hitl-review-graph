@@ -20,6 +20,14 @@ e o projeto usa [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   `human_decision` no `resume`, com `--by` e `--sha` opcionais.
 - `scripts/check-all.sh`, o gate local com as mesmas checagens do CI.
 - Fixture `examples/fake_model_quickstart.json`, usada pelo início rápido.
+- Rodada real E-I3-1 com o provedor FreeLLMAPI (2026-12-08, SHA `cd499c4`, modelo
+  `poolside/laguna-xs-2.1` via auto, 10,5 s), registrada nos READMEs.
+- `review show <id>`: imprime, sem mudar nada, o relatório que o approve vai gravar,
+  com os caracteres de controle escapados como `\xNN` (épico I4, I4.10).
+- Evidência recuperável (ADR-013): uma falha de escrita do `.md` ou do evento
+  `human_decision` sai 1 com `cannot write evidence ...; repeat the same resume to
+  record it`, e o mesmo `resume`, repetido, grava a evidência a partir do checkpoint
+  (I4.1).
 
 ### Changed
 
@@ -29,6 +37,23 @@ e o projeto usa [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 - `run` numa thread que já tem checkpoint e `resume` numa thread já decidida são
   recusados com saída 1.
 - `review stats` lista só os eventos de nó.
+- A recusa da thread olha também `<thread>.jsonl` e `<thread>.md` no
+  `--reports-dir` (ADR-014, I4.6).
+- O diff é lido como UTF-8 estrito antes de criar qualquer pasta: arquivo ausente,
+  pasta, texto que não é UTF-8 e arquivo ilegível saem 1, sem traceback e sem criar
+  nada (I4.2, I4.7). A pasta de relatórios é conferida antes do checkpoint
+  (`cannot write to reports dir`), e uma falha da telemetria no `run` sai com
+  `cannot write telemetry ...; use a new thread` (I4.1).
+- O `.md` lista cada achado uma vez, com `Reported: <n> times` quando vários nós o
+  apontam (ADR-016, I4.9).
+- Um `file` fora do diff vai ao `.jsonl` como `file: null` com `file_len`; o
+  `schema` continua 1 (ADR-015, I4.4).
+- `review stats` ignora as linhas que não são um objeto JSON e avisa quantas no
+  stderr (I4.8).
+- `Diff.anchor_lines` passa a ser linear no tamanho do arquivo, com o mesmo
+  resultado (I4.3).
+- A suíte de testes não escreve mais em `~/.hitl-reports` nem em
+  `~/.hitl-checkpoints` (`tests/conftest.py`).
 
 ## [0.1.0] - 2026-12-07
 

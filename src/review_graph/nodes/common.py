@@ -12,7 +12,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from review_graph.model import Provider
-from review_graph.state import Finding, ground
+from review_graph.state import Finding, file_for_telemetry, ground
 
 MAX_ATTEMPTS = 2
 
@@ -185,7 +185,7 @@ def make_model_node(
                 mcp_tool_calls.append(
                     {
                         "tool": "read_diff_hunk",
-                        "file": finding.file,
+                        **file_for_telemetry(finding.file, diff),
                         "line": finding.line,
                         "result": result_status,
                     }

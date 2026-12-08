@@ -1058,12 +1058,26 @@ class TestI3Checkpoint:
         ]
 
     def test_open_saver_allows_only_state_types(self, tmp_path: Path):
-        """Item 6: one opening point, with the explicit allowlist."""
-        from review_graph.cli import open_saver
+        """Item 6 e D-I4-20: one opening point, and the allowlist blocks other types."""
+        from dataclasses import dataclass
 
+        from review_graph.cli import open_saver
+        from review_graph.state import Diff, Finding
+
+        @dataclass
+        class Outro:
+            x: int
+
+        finding = Finding(file="a.py", line=1, severity="low", claim="c", evidence="ev")
         with open_saver(str(tmp_path / "checkpoints.db")) as saver:
             serde = saver.serde
-            assert serde is not None
+            blocked = serde.loads_typed(serde.dumps_typed(Outro(1)))
+            diff = serde.loads_typed(serde.dumps_typed(Diff(content="x")))
+            kept = serde.loads_typed(serde.dumps_typed(finding))
+
+        assert type(blocked) is dict and blocked == {"x": 1}, blocked
+        assert type(diff) is Diff and diff == Diff(content="x")
+        assert type(kept) is Finding and kept == finding
 
 
 class TestI3CheckAll:
@@ -1110,3 +1124,529 @@ class TestI3CheckAll:
         assert proc.returncode == 3
         assert proc.stdout.splitlines()[-1] == "CHECK_ALL_EXIT=3"
         assert "pytest" not in calls
+
+
+# ---------------------------------------------------------------- I4
+
+
+class TestI4Isolation:
+    """D-I4-1: a suíte não escreve no $HOME (docs/desenho/I4.md, item 0)."""
+
+    def test_D_I4_1_hitl_dirs_point_inside_pytest_tmp(self, tmp_path_factory):
+        import os
+
+        base = tmp_path_factory.getbasetemp().resolve()
+        for var in ("HITL_REPORTS_DIR", "HITL_CHECKPOINT_DIR"):
+            assert var in os.environ, var
+            assert Path(os.environ[var]).resolve().is_relative_to(base), (var, os.environ[var])
+
+
+def _skip_if_root():
+    import os
+
+    if os.geteuid() == 0:
+        pytest.skip("root ignora as permissões de arquivo (os.access sempre diz sim)")
+
+
+class TestI4ReadDiff:
+    """D-I4-13 e D-I4-14: leitura do diff antes de criar qualquer coisa (I4.2, I4.7)."""
+
+    @pytest.mark.parametrize("case", ["missing", "directory", "latin1", "unreadable"])
+    def test_D_I4_13_bad_diff_exits_1_and_creates_nothing(self, tmp_path: Path, capfd, case):
+        if case == "unreadable":
+            _skip_if_root()
+        diff = tmp_path / "input.diff"
+        message = {
+            "missing": "review: diff file not found: ",
+            "directory": "review: diff is a directory: ",
+            "latin1": "review: diff is not valid UTF-8: ",
+            "unreadable": "review: cannot read diff: ",
+        }[case]
+        if case == "directory":
+            diff.mkdir()
+        elif case == "latin1":
+            diff.write_bytes(b"--- a/x.py\n+++ b/x.py\n@@ -0,0 +1,1 @@\n+name = 'caf\xe9'\n")
+        elif case == "unreadable":
+            diff.write_text("--- a/x.py\n+++ b/x.py\n@@ -0,0 +1,1 @@\n+x = 1\n")
+            diff.chmod(0o000)
+        t = _Thread(tmp_path, "pr31-a1b2c3d4")
+        try:
+            code = _main(
+                ["run", str(diff), "--thread", t.id, *t.dirs(), "--model", f"fake://{QUICKSTART}"]
+            )
+            err = capfd.readouterr().err
+            assert code == 1, err
+            assert f"{message}{diff}" in err, err
+            assert "Traceback" not in err
+            created = list(tmp_path.rglob("*"))
+            assert created == ([] if case == "missing" else [diff]), created
+        finally:
+            if case == "unreadable":
+                diff.chmod(0o600)
+
+    def test_D_I4_14_utf8_diff_with_accents_runs(self, tmp_path: Path, capfd):
+        """D-I4-14 [guarda]; capfd because the MCP client needs a real stderr fd."""
+        diff = tmp_path / "acentos.diff"
+        diff.write_text(
+            "--- a/src/auth.py\n+++ b/src/auth.py\n@@ -0,0 +1,1 @@\n+# ação\n", encoding="utf-8"
+        )
+        t = _Thread(tmp_path, "pr31-c0ffee00")
+
+        code = _main(
+            ["run", str(diff), "--thread", t.id, *t.dirs(), "--model", f"fake://{QUICKSTART}"]
+        )
+
+        assert code == 0, capfd.readouterr().err
+        assert f"paused at human_gate: thread {t.id}" in capfd.readouterr().out
+
+
+def _node_line(thread: str, node: str) -> str:
+    event = {"schema": 1, "event": "node", "thread_id": thread, "node": node, "attempts": 1}
+    return json.dumps({**event, "latency_ms": 5, "tokens": None, "result": "ok"})
+
+
+class TestI4Stats:
+    """D-I4-21 a D-I4-23: leitor único e tolerante do .jsonl (I4.8)."""
+
+    def test_D_I4_21_stats_ignores_invalid_lines(self, tmp_path: Path, capfd):
+        reports = tmp_path / "reports"
+        reports.mkdir()
+        lines = [_node_line("t", "reviewer"), "[1]", '"x"', "{cortado", "null"]
+        (reports / "t.jsonl").write_text("\n".join(lines) + "\n")
+
+        code = _main(["stats", "t", "--reports-dir", str(reports)])
+
+        out, err = capfd.readouterr()
+        assert code == 0, err
+        assert out == "node\tattempts\tlatency_ms\ttokens\tresult\nreviewer\t1\t5\t\tok\n"
+        assert "review: ignored 4 invalid line(s) in t.jsonl" in err
+
+    def test_D_I4_22_stats_with_only_invalid_lines(self, tmp_path: Path, capfd):
+        reports = tmp_path / "reports"
+        reports.mkdir()
+        (reports / "t.jsonl").write_text("[1]\n{cortado\nnull\n")
+
+        code = _main(["stats", "t", "--reports-dir", str(reports)])
+
+        err = capfd.readouterr().err
+        assert code == 1
+        assert "review: no stats for thread t" in err
+        assert "Traceback" not in err
+
+    def test_D_I4_23_read_events_skips_blank_lines_in_order(self, tmp_path: Path):
+        from review_graph.cli import read_events
+
+        path = tmp_path / "t.jsonl"
+        path.write_text('{"n": 1}\n\n   \n[2]\n{"n": 3}\n{bad\n{"n": 2}')
+
+        events, ignored = read_events(path)
+
+        assert events == [{"n": 1}, {"n": 3}, {"n": 2}]
+        assert ignored == 2
+
+
+def _decision_line(thread: str, decision: str = "approve") -> str:
+    event = {"schema": 1, "event": "human_decision", "thread_id": thread, "node": "human_gate"}
+    return json.dumps({**event, "decision": decision, "by": None, "sha": None, "ts": "x"})
+
+
+class TestI4EvidenceIdentity:
+    """D-I4-10 a D-I4-12: a evidência também identifica a thread (I4.6, ADR-014)."""
+
+    @pytest.mark.parametrize("left", ["jsonl", "md"])
+    def test_D_I4_10_run_refuses_thread_with_evidence(self, tmp_path: Path, capfd, left):
+        t = _Thread(tmp_path, "pr30-a1b2c3d4")
+        t.reports.mkdir()
+        path = t.jsonl if left == "jsonl" else t.md
+        path.write_text(_node_line(t.id, "reviewer") + "\n")
+        before = path.read_bytes()
+
+        code = _main(
+            ["run", str(t.diff), "--thread", t.id, *t.dirs(), "--model", f"fake://{QUICKSTART}"]
+        )
+
+        assert code == 1
+        assert f"review: thread {t.id} already exists" in capfd.readouterr().err
+        assert path.read_bytes() == before
+        assert not t.ckpt.exists()
+
+    def test_D_I4_11_resume_refuses_waiting_thread_with_verdict(self, tmp_path: Path, capfd):
+        from review_graph.cli import thread_status
+
+        t = _Thread(tmp_path, "pr30-b2c3d4e5")
+        t.run()
+        with t.jsonl.open("a") as f:
+            f.write(_decision_line(t.id) + "\n")
+        before = t.jsonl.read_bytes()
+
+        code = _main(["resume", t.id, "--approve", *t.dirs()])
+
+        assert code == 1
+        assert f"review: thread {t.id} is not waiting at human_gate" in capfd.readouterr().err
+        assert thread_status(t.id, str(t.ckpt)) == "waiting"
+        assert t.jsonl.read_bytes() == before
+        assert not t.md.exists()
+
+    def test_D_I4_12_adr_012_refusals_keep_their_messages(self, tmp_path: Path, capfd):
+        t = _Thread(tmp_path, "pr30-c3d4e5f6")
+        t.run()
+        assert _main(["run", str(t.diff), "--thread", t.id, *t.dirs()]) == 1
+        assert f"review: thread {t.id} already exists" in capfd.readouterr().err
+        t.resume("approve")
+        assert _main(["resume", t.id, "--approve", *t.dirs()]) == 1
+        assert f"review: thread {t.id} is not waiting at human_gate" in capfd.readouterr().err
+
+
+def _state(t: "_Thread") -> dict:
+    """The checkpoint values of a thread, read without creating anything."""
+    from review_graph.cli import open_saver
+    from review_graph.graph import create_review_graph
+
+    with open_saver(str(t.db)) as saver:
+        snapshot = create_review_graph(checkpointer=saver).get_state(
+            {"configurable": {"thread_id": t.id}}
+        )
+    return dict(snapshot.values)
+
+
+def _decisions(t: "_Thread") -> list[dict]:
+    from review_graph.cli import read_events
+
+    return [e for e in read_events(t.jsonl)[0] if e.get("event") == "human_decision"]
+
+
+def _resume_main(t: "_Thread", flag: str) -> int:
+    return _main(["resume", t.id, flag, *t.dirs(), "--model", f"fake://{QUICKSTART}"])
+
+
+def _fail_decision_event(monkeypatch) -> None:
+    """Make only the human_decision event fail to be written (disk full)."""
+    import errno
+
+    from review_graph import cli
+
+    original = cli.write_telemetry
+
+    def failing(reports_path, thread_id, telemetry):
+        if telemetry.get("event") == "human_decision":
+            raise OSError(errno.ENOSPC, "No space left on device")
+        return original(reports_path, thread_id, telemetry)
+
+    monkeypatch.setattr(cli, "write_telemetry", failing)
+
+
+class TestI4Recovery:
+    """D-I4-2 a D-I4-9, D-I4-31 e D-I4-32: evidência recuperável (I4.1, ADR-013)."""
+
+    def test_D_I4_2_md_as_directory_exits_1_and_thread_is_decided(self, tmp_path: Path, capfd):
+        from review_graph.cli import thread_status
+
+        t = _Thread(tmp_path, "pr25-a1b2c3d4")
+        t.run()
+        t.md.mkdir()
+        capfd.readouterr()
+
+        code = _resume_main(t, "--approve")
+
+        err = capfd.readouterr().err
+        assert code == 1, err
+        assert err.startswith(f"review: cannot write evidence for thread {t.id}:"), err
+        assert "repeat the same resume to record it" in err
+        assert "Traceback" not in err
+        assert thread_status(t.id, str(t.ckpt)) == "decided"
+
+    def test_D_I4_32_no_temporary_md_is_left(self, tmp_path: Path, capfd):
+        t = _Thread(tmp_path, "pr25-b2c3d4e5")
+        t.run()
+        t.md.mkdir()
+
+        assert _resume_main(t, "--approve") == 1
+
+        assert list(t.reports.glob(f".{t.id}.md.*.tmp")) == []
+        assert sorted(p.name for p in t.reports.iterdir()) == [f"{t.id}.jsonl", f"{t.id}.md"]
+
+    def test_D_I4_3_same_resume_recovers_the_evidence(self, tmp_path: Path, capfd):
+        t = _Thread(tmp_path, "pr25-c3d4e5f6")
+        t.run()
+        t.md.mkdir()
+        assert _resume_main(t, "--approve") == 1
+        t.md.rmdir()
+        capfd.readouterr()
+
+        t.resume("approve", by="op", sha=SHA)
+
+        assert f"review: evidence recovered for thread {t.id}" in capfd.readouterr().err
+        from review_graph.report import render_report
+
+        state = _state(t)
+        assert state["human_decision"] == "approve"
+        expected = render_report(
+            state["findings"], state["diff"], state["decisions"], state["metrics"]
+        )
+        assert t.md.read_text() == expected == state["report"]
+        assert _decisions(t) == [
+            {
+                "schema": 1,
+                "event": "human_decision",
+                "thread_id": t.id,
+                "node": "human_gate",
+                "decision": "approve",
+                "by": "op",
+                "sha": SHA,
+                "ts": "2026-12-08T16:30:00Z",
+            }
+        ]
+
+    def test_D_I4_4_recovery_refuses_a_different_decision(self, tmp_path: Path, capfd):
+        t = _Thread(tmp_path, "pr25-d4e5f6a7")
+        t.run()
+        t.md.mkdir()
+        assert _resume_main(t, "--approve") == 1
+        jsonl = t.jsonl.read_bytes()
+        capfd.readouterr()
+
+        code = _resume_main(t, "--reject")
+
+        err = capfd.readouterr().err
+        assert code == 1
+        assert (
+            f"review: thread {t.id} was decided as approve; "
+            "repeat with --approve to record the evidence"
+        ) in err
+        assert t.jsonl.read_bytes() == jsonl
+        assert t.md.is_dir() and list(t.md.iterdir()) == []
+
+    def test_D_I4_5_reject_recovery_writes_only_the_event(self, tmp_path: Path, capfd, monkeypatch):
+        t = _Thread(tmp_path, "pr25-e5f6a7b8")
+        t.run()
+        with monkeypatch.context() as m:
+            _fail_decision_event(m)
+            assert _resume_main(t, "--reject") == 1
+        assert _decisions(t) == []
+
+        assert _resume_main(t, "--reject") == 0
+
+        assert not t.md.exists()
+        assert [e["decision"] for e in _decisions(t)] == ["reject"]
+
+    def test_D_I4_6_cut_line_is_isolated_by_the_recovery(self, tmp_path: Path, capfd, monkeypatch):
+        t = _Thread(tmp_path, "pr25-f6a7b8c9")
+        t.run()
+        with monkeypatch.context() as m:
+            _fail_decision_event(m)
+            assert _resume_main(t, "--reject") == 1
+        with t.jsonl.open("a") as f:
+            f.write('{"schema": 1, "event": "human_dec')
+
+        assert _resume_main(t, "--reject") == 0
+
+        last = t.jsonl.read_text().splitlines()[-1]
+        assert json.loads(last)["decision"] == "reject"
+        capfd.readouterr()
+        assert _main(["stats", t.id, *t.dirs()]) == 0
+        assert "review: ignored 1 invalid line(s)" in capfd.readouterr().err
+
+    def test_D_I4_7_unwritable_jsonl_then_recovery(self, tmp_path: Path, capfd):
+        _skip_if_root()
+        t = _Thread(tmp_path, "pr25-a7b8c9d0")
+        t.run()
+        t.jsonl.chmod(0o400)
+        capfd.readouterr()
+        try:
+            assert _resume_main(t, "--approve") == 1
+            assert "cannot write evidence" in capfd.readouterr().err
+            assert t.md.is_file()
+        finally:
+            t.jsonl.chmod(0o600)
+
+        assert _resume_main(t, "--approve") == 0
+        assert len(_decisions(t)) == 1
+
+    @pytest.mark.parametrize("command", ["run", "resume"])
+    def test_D_I4_8_unwritable_reports_dir(self, tmp_path: Path, capfd, command):
+        from review_graph.cli import thread_status
+
+        _skip_if_root()
+        t = _Thread(tmp_path, f"pr25-{command}")
+        if command == "resume":
+            t.run()
+        else:
+            t.reports.mkdir()
+        before = sorted(p.name for p in t.reports.iterdir())
+        t.reports.chmod(0o500)
+        capfd.readouterr()
+        try:
+            if command == "run":
+                code = _main(
+                    [
+                        "run",
+                        str(t.diff),
+                        "--thread",
+                        t.id,
+                        *t.dirs(),
+                        "--model",
+                        f"fake://{QUICKSTART}",
+                    ]
+                )
+            else:
+                code = _resume_main(t, "--approve")
+            err = capfd.readouterr().err
+        finally:
+            t.reports.chmod(0o700)
+
+        assert code == 1, err
+        assert f"review: cannot write to reports dir: {t.reports}" in err
+        assert sorted(p.name for p in t.reports.iterdir()) == before
+        if command == "run":
+            assert not t.ckpt.exists()
+        else:
+            assert thread_status(t.id, str(t.ckpt)) == "waiting"
+
+    def test_D_I4_9_telemetry_write_failure_after_the_graph(
+        self, tmp_path: Path, capfd, monkeypatch
+    ):
+        import errno
+
+        from review_graph import cli
+
+        def failing(reports_path, thread_id, telemetry):
+            raise OSError(errno.ENOSPC, "No space left on device")
+
+        monkeypatch.setattr(cli, "write_telemetry", failing)
+        t = _Thread(tmp_path, "pr25-b8c9d0e1")
+
+        code = _main(
+            ["run", str(t.diff), "--thread", t.id, *t.dirs(), "--model", f"fake://{QUICKSTART}"]
+        )
+
+        err = capfd.readouterr().err
+        assert code == 1
+        assert err.startswith(f"review: cannot write telemetry for thread {t.id}: "), err
+        assert err.rstrip().endswith("; use a new thread"), err
+        assert "Traceback" not in err
+
+    def test_D_I4_31_interrupted_run_is_incomplete(self, tmp_path: Path, capfd):
+        from review_graph.cli import open_saver, thread_status
+        from review_graph.graph import ReviewState, create_review_graph
+        from review_graph.state import Diff
+
+        t = _Thread(tmp_path, "pr25-c9d0e1f2")
+        t.ckpt.mkdir()
+        with open_saver(str(t.db)) as saver:
+            graph = create_review_graph(checkpointer=saver)
+            init = ReviewState(diff=Diff(VULNERABLE_DIFF.read_text()), thread_id=t.id)
+            for _event in graph.stream(init, {"configurable": {"thread_id": t.id}}):
+                break
+
+        assert thread_status(t.id, str(t.ckpt)) == "incomplete"
+        assert _resume_main(t, "--approve") == 1
+        assert f"thread {t.id} is not waiting at human_gate" in capfd.readouterr().err
+        assert not t.reports.exists() or list(t.reports.iterdir()) == []
+        assert _main(["run", str(t.diff), "--thread", t.id, *t.dirs()]) == 1
+        assert f"thread {t.id} already exists" in capfd.readouterr().err
+
+    def test_D_I4_31_decided_thread_is_decided(self, tmp_path: Path):
+        from review_graph.cli import thread_status
+
+        t = _Thread(tmp_path, "pr25-d0e1f2a3")
+        t.run()
+        t.resume("reject")
+
+        assert _state(t)["human_decision"] == "reject"
+        assert thread_status(t.id, str(t.ckpt)) == "decided"
+
+
+def _listing(*dirs: Path) -> list[str]:
+    return sorted(str(p) for d in dirs if d.exists() for p in d.rglob("*"))
+
+
+class TestI4Show:
+    """D-I4-28 a D-I4-30 e a parte do show do D-I4-31: `review show` (I4.10)."""
+
+    def test_D_I4_28_show_prints_the_report_the_approve_writes(self, tmp_path: Path, capfd):
+        from review_graph.report import render_report
+
+        t = _Thread(tmp_path, "pr34-a1b2c3d4")
+        t.run()
+        before = _listing(t.ckpt, t.reports)
+        capfd.readouterr()
+
+        code = _main(["show", t.id, "--checkpoint-dir", str(t.ckpt)])
+
+        out = capfd.readouterr().out
+        assert code == 0
+        state = _state(t)
+        expected = render_report(
+            state["findings"], state["diff"], state["decisions"], state["metrics"]
+        )
+        assert out == expected + "\n"
+        assert _listing(t.ckpt, t.reports) == before
+        t.resume("approve")
+        assert t.md.read_text() == out[:-1]
+
+    def test_D_I4_29_show_escapes_control_characters(self, tmp_path: Path, capfd):
+        from review_graph.cli import run_command
+
+        claim = "SQL\tinjection \x1b[31mred\x9bx\x7f\x00"
+        finding = {
+            "file": "src/auth.py",
+            "line": 14,
+            "severity": "high",
+            "claim": claim,
+            "evidence": 'secret_key = "sk-12345-hardcoded-secret"',
+        }
+
+        def provider(node: str, prompt: str) -> str:
+            return json.dumps({"findings": [finding] if node == "reviewer" else []})
+
+        t = _Thread(tmp_path, "pr34-b2c3d4e5")
+        run_command(
+            diff_path=str(t.diff),
+            thread_id=t.id,
+            checkpoint_dir=str(t.ckpt),
+            reports_dir=str(t.reports),
+            model=provider,
+        )
+        capfd.readouterr()
+
+        assert _main(["show", t.id, "--checkpoint-dir", str(t.ckpt)]) == 0
+
+        out = capfd.readouterr().out
+        for char in ("\x1b", "\x9b", "\x7f", "\x00"):
+            assert char not in out, repr(out)
+        assert "## HIGH: SQL\tinjection \\x1b[31mred\\x9bx\\x7f\\x00\n" in out, repr(out)
+        assert "\n" in out
+
+    def test_D_I4_30_show_of_unknown_or_invalid_thread(self, tmp_path: Path, capfd):
+        ghost = tmp_path / "ghost"
+        assert _main(["show", "nada", "--checkpoint-dir", str(ghost)]) == 1
+        assert "review: unknown thread: nada" in capfd.readouterr().err
+        assert not ghost.exists()
+
+        t = _Thread(tmp_path, "pr34-c3d4e5f6")
+        t.run()
+        db = t.db.read_bytes()
+        capfd.readouterr()
+        assert _main(["show", "outra", "--checkpoint-dir", str(t.ckpt)]) == 1
+        assert "review: unknown thread: outra" in capfd.readouterr().err
+        assert t.db.read_bytes() == db
+
+        assert _main(["show", "../x", "--checkpoint-dir", str(t.ckpt)]) == 1
+        assert "review: invalid thread_id" in capfd.readouterr().err
+
+    def test_D_I4_31_show_of_an_incomplete_thread(self, tmp_path: Path, capfd):
+        from review_graph.cli import open_saver
+        from review_graph.graph import ReviewState, create_review_graph
+        from review_graph.state import Diff
+
+        t = _Thread(tmp_path, "pr34-d4e5f6a7")
+        t.ckpt.mkdir()
+        with open_saver(str(t.db)) as saver:
+            graph = create_review_graph(checkpointer=saver)
+            init = ReviewState(diff=Diff(VULNERABLE_DIFF.read_text()), thread_id=t.id)
+            for _event in graph.stream(init, {"configurable": {"thread_id": t.id}}):
+                break
+        capfd.readouterr()
+
+        assert _main(["show", t.id, "--checkpoint-dir", str(t.ckpt)]) == 0
+        assert capfd.readouterr().out.startswith("# Code Review Report\n")
