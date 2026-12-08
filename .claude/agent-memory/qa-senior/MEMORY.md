@@ -1,0 +1,1 @@
+- [Convenções da aceitação](aceitacao-convencoes.md) — regra em docs/arquitetura.md/ADR-008; armadilhas do xfail strict, tokens via stub, grounding

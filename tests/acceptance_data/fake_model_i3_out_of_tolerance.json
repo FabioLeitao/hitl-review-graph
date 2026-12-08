@@ -1,0 +1,7 @@
+{
+  "responses": {
+    "reviewer": {"findings": [{"file": "src/auth.py", "line": 18, "severity": "critical", "claim": "Hardcoded secret key, line four away", "evidence": "secret_key = \"sk-12345-hardcoded-secret\""}], "decision": "continue"},
+    "security": {"findings": [{"file": "src/auth.py", "line": 14, "severity": "high", "claim": "Fabricated evidence", "evidence": "this exact string does not exist in the diff"}], "decision": "continue"},
+    "adversarial": {"findings": [], "decision": "human_gate"}
+  }
+}

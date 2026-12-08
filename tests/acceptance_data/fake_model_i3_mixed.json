@@ -1,0 +1,7 @@
+{
+  "responses": {
+    "reviewer": {"findings": [{"file": "src/x.py", "line": 2, "severity": "high", "claim": "QA-I3 grounded claim on second line", "evidence": "second_line = 2"}], "decision": "continue"},
+    "security": {"not_a_valid_field": "forces two invalid attempts"},
+    "adversarial": {"findings": [], "decision": "human_gate"}
+  }
+}
