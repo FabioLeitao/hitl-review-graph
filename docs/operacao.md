@@ -5,7 +5,7 @@ Decidido por: usuário
 Paradas adiadas:
 Lint: lint-here obrigatório antes da entrega (linha LINT_HERE_EXIT no PR, sem falha nova contra o main)
 Proteção do main: não aplicada
-Dev externo: opencode (issue #4 e correções; testes de aceitação e desenhos de risco baixo e padrão)
+Dev externo: opencode (correções de código; desenhos de risco baixo e padrão; primeira revisão consultiva de PR). Fica no Claude: todo o QA (qa-senior, testes, correções de testes, capturas e validação), veredito final de merge (revisor-senior no sonnet) e desenho de risco alto (arquiteto-senior). Ordem do operador em 2026-12-07: poupar tokens do Claude Code onde fizer sentido.
 
 ## Como usar personas e agentes no OpenCode (painel herdr)
 
