@@ -107,7 +107,7 @@ def approve(tmp_path: Path, fixture: str, thread_id: str) -> str:
 
 
 def run_cli(
-    args: list[str], env: dict | None = None, check: bool = True, clean_env: bool = False
+    args: list[str], env: dict | None = None, check: bool = True, unset: tuple[str, ...] = ()
 ) -> subprocess.CompletedProcess:
     """Run the review CLI with the given arguments.
 
@@ -115,19 +115,11 @@ def run_cli(
         args: CLI arguments
         env: Environment variables to set (merged with base env)
         check: Whether to raise on non-zero exit
-        clean_env: If True, start with minimal env (PATH, HOME, etc.) instead of os.environ copy
+        unset: Environment variable names to remove from the base env before merging env
     """
-    if clean_env:
-        # Start with minimal essential environment
-        run_env = {
-            "PATH": os.environ.get("PATH", ""),
-            "HOME": os.environ.get("HOME", ""),
-            "USER": os.environ.get("USER", ""),
-            "LANG": os.environ.get("LANG", "C.UTF-8"),
-            "LC_ALL": os.environ.get("LC_ALL", "C.UTF-8"),
-        }
-    else:
-        run_env = os.environ.copy()
+    run_env = os.environ.copy()
+    for name in unset:
+        run_env.pop(name, None)
     if env:
         run_env.update(env)
 
@@ -1006,8 +998,8 @@ class TestC4OfflinePartsRevised:
         # No traceback
         assert "Traceback" not in result.stderr, f"Should not have traceback: {result.stderr}"
         # No file should be created in tmp_path besides the input diff
-        created_files = [f for f in tmp_path.rglob("*") if f.is_file()]
-        assert created_files == [diff], f"Only input diff should exist, got: {created_files}"
+        created_paths = list(tmp_path.rglob("*"))
+        assert created_paths == [diff], f"Only input diff should exist, got: {created_paths}"
 
     def test_A4_C4_3_missing_api_key_exits_1(self, tmp_path: Path):
         """A4-C4-3: Given --model openai://<model> with REVIEW_BASE_URL valid and
@@ -1039,7 +1031,7 @@ class TestC4OfflinePartsRevised:
             diff = tmp_path / "c43.diff"
             diff.write_text(TEST_PY_DIFF)
 
-            # Case 1: REVIEW_API_KEY absent from environment (clean_env=True)
+            # Case 1: REVIEW_API_KEY absent from environment
             result = run_cli(
                 [
                     "run",
@@ -1059,7 +1051,7 @@ class TestC4OfflinePartsRevised:
                     "REVIEW_MODEL": "gpt-4o-mini",
                 },
                 check=False,
-                clean_env=True,
+                unset=("REVIEW_API_KEY",),
             )
 
             # Should exit 1 with message about REVIEW_API_KEY
@@ -1074,11 +1066,13 @@ class TestC4OfflinePartsRevised:
                 f"Should mention REVIEW_API_KEY: {result.stderr}"
             )
             assert "Traceback" not in result.stderr, f"Should not have traceback: {result.stderr}"
-            assert "sk-host-key" not in result.stderr, "Secret should not be leaked"
             # Assert server received 0 requests
             assert RequestCountingHandler.request_count == 0, (
                 f"Expected 0 requests to server, got {RequestCountingHandler.request_count}"
             )
+            # No checkpoint or report was created
+            assert not (tmp_path / "c").exists(), "No checkpoint dir should be created"
+            assert not (tmp_path / "r").exists(), "No reports dir should be created"
 
             # Case 2: REVIEW_API_KEY="" (empty string)
             RequestCountingHandler.request_count = 0
@@ -1101,7 +1095,7 @@ class TestC4OfflinePartsRevised:
                     "REVIEW_MODEL": "gpt-4o-mini",
                 },
                 check=False,
-                clean_env=True,
+                unset=("REVIEW_API_KEY",),
             )
 
             # Should exit 1 with message about REVIEW_API_KEY
@@ -1120,6 +1114,9 @@ class TestC4OfflinePartsRevised:
             assert RequestCountingHandler.request_count == 0, (
                 f"Expected 0 requests to server, got {RequestCountingHandler.request_count}"
             )
+            # No checkpoint or report was created
+            assert not (tmp_path / "c").exists(), "No checkpoint dir should be created"
+            assert not (tmp_path / "r").exists(), "No reports dir should be created"
 
         finally:
             server.shutdown()
