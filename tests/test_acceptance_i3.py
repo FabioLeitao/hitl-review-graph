@@ -51,8 +51,6 @@ SECRET = "sk-12345-hardcoded-secret"
 # The fabricated evidence of fake_model_i3_out_of_tolerance.json (security node).
 FABRICATED_EVIDENCE = "this exact string does not exist in the diff"
 
-pending = pytest.mark.xfail(strict=True, raises=AssertionError, reason="pendente: tarefa I3 (#19)")
-
 MIXED = FIXTURES_DIR / "fake_model_i3_mixed.json"
 TWO_INVALID = FIXTURES_DIR / "fake_model_two_invalid.json"
 OFF_BY_ONE = FIXTURES_DIR / "fake_model_real_round_off_by_one.json"

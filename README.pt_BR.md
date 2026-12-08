@@ -52,7 +52,7 @@ Depois, veja as estatísticas por nó:
 uv run review stats demo1
 ```
 
-Uma thread é de uso único: o `run` numa thread que já tem checkpoint é recusado (`already exists`), e o `resume` numa thread já decidida também (`is not waiting at human_gate`). Para rodar o início rápido de novo, troque a `--thread` ou apague o `--checkpoint-dir` (padrão `~/.hitl-checkpoints`).
+Uma thread é de uso único: o `run` numa thread que já tem checkpoint é recusado (`already exists`), e o `resume` numa thread já decidida também (`is not waiting at human_gate`). Para rodar o início rápido de novo, use uma `--thread` nova; apagar só o diretório de checkpoints deixa a evidência no `--reports-dir` (padrão `~/.hitl-reports`) e não é o jeito suportado.
 
 Flags:
 - `review run` exige `diff` (posicional) e `--thread`; opcional `--checkpoint-dir`, `--reports-dir`, `--model`
@@ -151,7 +151,19 @@ Medidos:
   - **A4-C3** Itens pequenos (8 testes): dependência direta do Pydantic; comportamento run/resume inalterado; linha de evidência vazia não é curinga; evidência multilinha exata mantida; diferença de um caractere ou fronteira derrubada
   - **A4-C4** Partes offline do provedor real (5 testes): execuções normais não precisam de chave de provedor; provedor desconhecido falha fechado; timeout do provedor conta como tentativa; JSON inválido segue retry; texto bruto não vai para telemetria
 
-**Não avaliado:** Nenhuma avaliação com modelo real foi executada. O teste de fumaça opt-in requer configuração explícita do operador e não foi rodado.
+### Rodada real (E-I3-1)
+
+Uma rodada de avaliação real foi executada contra o gateway FreeLLMAPI de verdade:
+
+- **SHA sob teste:** `cd499c4`
+- **Provedor:** FreeLLMAPI com `REVIEW_MODEL=auto`, que resolveu para `poolside/laguna-xs-2.1` (NVIDIA)
+- **Tempo de execução:** 10,5 s
+- **Achados:** 6/6 mantidos e ancorados; 0 descartados
+- **Re-ancoragem:** 2 achados re-ancorados (linha 12/13 → 14, linha 14/15 → 16)
+- **Nenhum** `line_out_of_tolerance` nem `ambiguous_anchor`
+- **Decisão humana** registrada no fluxo de eventos do `.jsonl`
+
+Fonte: [comentário na issue #19 do GitHub](https://github.com/FabioLeitao/hitl-review-graph/issues/19#issuecomment-7529851379)
 
 ## Limitações
 

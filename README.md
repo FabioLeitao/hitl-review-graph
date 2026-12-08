@@ -52,7 +52,7 @@ Then view the per-node stats:
 uv run review stats demo1
 ```
 
-A thread is single-use: `run` on a thread that already has a checkpoint is refused (`already exists`), and so is `resume` on a thread already decided (`is not waiting at human_gate`). To run the quickstart again, change `--thread` or delete the `--checkpoint-dir` (default `~/.hitl-checkpoints`).
+A thread is single-use: `run` on a thread that already has a checkpoint is refused (`already exists`), and so is `resume` on a thread already decided (`is not waiting at human_gate`). To rerun the quickstart, use a new `--thread`; deleting only the checkpoint dir leaves the evidence in `--reports-dir` (default `~/.hitl-reports`) and is not the supported way.
 
 Flags:
 - `review run` requires `diff` (positional) and `--thread`; optional `--checkpoint-dir`, `--reports-dir`, `--model`
@@ -151,7 +151,19 @@ Measured:
   - **A4-C3** Small items (8 tests): Pydantic direct dependency; run/resume behavior unchanged; empty evidence line is not a wildcard; exact multiline evidence kept; one-character or boundary difference dropped
   - **A4-C4** Real provider offline parts (5 tests): normal runs need no provider key; unknown provider fails closed; provider timeout counts as attempt; invalid JSON follows retry; raw text not in telemetry
 
-**Not evaluated:** No evaluation with a real model was run. The opt-in smoke test requires explicit operator configuration and was not executed.
+### Real round (E-I3-1)
+
+A real evaluation round was executed against the actual FreeLLMAPI gateway:
+
+- **SHA under test:** `cd499c4`
+- **Provider:** FreeLLMAPI with `REVIEW_MODEL=auto`, which resolved to `poolside/laguna-xs-2.1` (NVIDIA)
+- **Run time:** 10.5 s
+- **Findings:** 6/6 kept and anchored; 0 dropped
+- **Re-anchoring:** 2 findings reanchored (line 12/13 → 14, line 14/15 → 16)
+- **No** `line_out_of_tolerance` nor `ambiguous_anchor`
+- **Human decision** recorded in the `.jsonl` event stream
+
+Source: [GitHub issue #19 comment](https://github.com/FabioLeitao/hitl-review-graph/issues/19#issuecomment-7529851379)
 
 ## Limitations
 
