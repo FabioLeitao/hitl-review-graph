@@ -102,7 +102,7 @@ As ADR-001 a ADR-007 são as decisões que estavam nos desenhos `docs/desenho/4.
 
 ## ADR-012: uma decisão humana por thread
 
-- **Data:** 2026-12-08 · **Status:** aceita · **Decidiu:** arquiteto-senior (desenho I3)
+- **Data:** 2026-12-08 · **Status:** aceita, complementada pelas ADR-013 e ADR-014 · **Decidiu:** arquiteto-senior (desenho I3)
 - **Contexto:** medido em 2026-12-08: um `resume --reject` depois de um `--approve` saía 0, e um `run` repetido na mesma thread duplicava as linhas do `stats`. Com o veredito no `.jsonl`, isso geraria evidência contraditória para o PA.
 - **Decisão:**
   - `resume` numa thread que não está parada no `human_gate` sai 1 (`is not waiting at human_gate`), e `run` numa thread que já tem checkpoint sai 1 (`already exists`), sem escrever nada;
@@ -118,7 +118,8 @@ As ADR-001 a ADR-007 são as decisões que estavam nos desenhos `docs/desenho/4.
   - o checkpoint continua sendo o ponto onde a decisão se torna definitiva;
   - antes de tocar o checkpoint, o `run` e o `resume` conferem se a pasta de relatórios aceita escrita (`cannot write to reports dir`, saída 1, nada criado);
   - uma falha de escrita depois do checkpoint sai 1, sem traceback, com `cannot write evidence for thread <id>: …; repeat the same resume to record it`;
-  - o `resume` de uma thread decidida sem evento `human_decision` válido **recupera** a evidência: reescreve o `.md` a partir do `report` do estado (no approve) e acrescenta o evento com o `--by`/`--sha` da chamada e o `ts` de agora. Isso só acontece se a flag for igual à decisão gravada; se não for, sai 1 com `was decided as <d>`;
+  - o checkpoint distingue `decided` (`next == ()` e `human_decision` preenchido) de `incomplete` (grafo interrompido no meio, medido em 2026-12-08). Só a `decided` se recupera;
+  - o `resume` de uma thread `decided` sem evento `human_decision` válido **recupera** a evidência: reescreve o `.md` a partir do `report` do estado (no approve) e acrescenta o evento com o `--by`/`--sha` da chamada e o `ts` de agora. Isso só acontece se a flag for igual à decisão gravada; se não for, sai 1 com `was decided as <d>`;
   - o `.md` é escrito por temporário e `os.replace`. Antes do evento, uma linha cortada no fim do `.jsonl` ganha um `\n`;
   - no `run`, a falha de escrita da telemetria depois do checkpoint sai 1 com `cannot write telemetry for thread <id>: …; use a new thread`, sem recuperação.
   
@@ -143,7 +144,7 @@ As ADR-001 a ADR-007 são as decisões que estavam nos desenhos `docs/desenho/4.
 - **Decisão:**
   - uma função só, `file_for_telemetry`, decide: o `file` vai ao `.jsonl` só se for um arquivo do diff; senão, vai `file: null` com `file_len`;
   - o `FindingModel` não ganha `max_length`, porque uma resposta inteira do modelo se tornaria inválida por causa de um campo;
-  - o `schema` continua `1`: a mudança só tira de um campo valores que eram vazamento, e o contrato do PA saiu na I3, um dia antes. Se o PA depender de `file` não nulo, isso vira `schema` 2 (pergunta 3 do desenho I4).
+  - o `schema` continua `1`: a mudança só tira de um campo valores que eram vazamento, e o contrato do PA saiu na I3, mesclada no mesmo dia. Se o PA depender de `file` não nulo, isso vira `schema` 2 (pergunta 3 do desenho I4).
 - **Consequências:** os nomes de arquivo do `.jsonl` passam a ser sempre caminhos do diff. Para ver o `file` inventado pelo modelo, é preciso rodar de novo.
 
 ## ADR-016: o relatório é uma função pura, compartilhada pelo gate e pelo approve
