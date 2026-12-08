@@ -8,6 +8,7 @@ import os
 import re
 import sqlite3
 import sys
+import tempfile
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
@@ -84,8 +85,13 @@ def write_telemetry(reports_path: str, thread_id: str, telemetry: dict) -> None:
     reports_path_obj = Path(reports_path)
     reports_path_obj.mkdir(parents=True, exist_ok=True)
     telemetry_file = reports_path_obj / f"{thread_id}.jsonl"
-    with telemetry_file.open("a", encoding="utf-8") as f:
-        f.write(json.dumps(telemetry) + "\n")
+    with telemetry_file.open("a+b") as f:
+        # A line cut by an earlier failure stays isolated, and is ignored on reading.
+        if f.seek(0, os.SEEK_END) > 0:
+            f.seek(-1, os.SEEK_END)
+            if f.read(1) != b"\n":
+                f.write(b"\n")
+        f.write((json.dumps(telemetry) + "\n").encode("utf-8"))
 
 
 def read_diff(path: str) -> str:
@@ -200,7 +206,7 @@ def redact_model_spec(model_spec: str | None) -> str | None:
 
 
 ALLOWED_MSGPACK_MODULES = [("review_graph.state", "Diff"), ("review_graph.state", "Finding")]
-type ThreadStatus = Literal["unknown", "waiting", "decided"]
+type ThreadStatus = Literal["unknown", "waiting", "decided", "incomplete"]
 
 
 def checkpoint_db_path(checkpoint_dir: str | None) -> Path:
@@ -245,23 +251,104 @@ def evidence_status(thread_id: str, reports_path: Path) -> EvidenceStatus:
     return "nodes" if md.exists() else "none"
 
 
-def thread_status(thread_id: str, checkpoint_dir: str | None) -> ThreadStatus:
-    """Where a thread stands, without creating the checkpoint dir or database.
+def thread_state(thread_id: str, checkpoint_dir: str | None) -> tuple[ThreadStatus, dict]:
+    """Where a thread stands and its checkpoint values, without creating anything.
 
-    unknown: no checkpoint; waiting: paused at human_gate; decided: anything else.
+    unknown: no checkpoint; waiting: paused at human_gate; decided: finished with a
+    human decision (approve or reject); incomplete: anything else, such as a run
+    interrupted between nodes.
     """
     db = checkpoint_db_path(checkpoint_dir)
     if not db.is_file():
-        return "unknown"
+        return "unknown", {}
     with open_saver(str(db)) as saver:
         snapshot = create_review_graph(checkpointer=saver).get_state(
             {"configurable": {"thread_id": thread_id}}
         )
-    if not snapshot.values:
-        return "unknown"
+    values = dict(snapshot.values or {})
+    if not values:
+        return "unknown", {}
     if snapshot.next == ("human_gate",):
-        return "waiting"
-    return "decided"
+        return "waiting", values
+    if snapshot.next == () and values.get("human_decision") in ("approve", "reject"):
+        return "decided", values
+    return "incomplete", values
+
+
+def thread_status(thread_id: str, checkpoint_dir: str | None) -> ThreadStatus:
+    """Where a thread stands (see ``thread_state``), without creating anything."""
+    return thread_state(thread_id, checkpoint_dir)[0]
+
+
+def ensure_writable_reports_dir(reports_path: Path) -> None:
+    """Create the reports dir and check that it can be written to (I4.1, step 5)."""
+    try:
+        reports_path.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        raise ValueError(f"cannot write to reports dir: {reports_path}") from None
+    if not reports_path.is_dir() or not os.access(reports_path, os.W_OK):
+        raise ValueError(f"cannot write to reports dir: {reports_path}")
+
+
+def write_report_file(reports_path: Path, thread_id: str, report: str) -> None:
+    """Write ``<thread>.md`` through a temporary file in the same dir and ``os.replace``.
+
+    The temporary is removed if the write or the replace fails, so no partial ``.md``
+    and no ``.<thread>.md.*.tmp`` is left behind.
+    """
+    tmp = tempfile.NamedTemporaryFile(
+        "w",
+        encoding="utf-8",
+        dir=reports_path,
+        prefix=f".{thread_id}.md.",
+        suffix=".tmp",
+        delete=False,
+    )
+    try:
+        with tmp:
+            tmp.write(report)
+        os.replace(tmp.name, reports_path / f"{thread_id}.md")
+    finally:
+        if os.path.lexists(tmp.name):
+            os.unlink(tmp.name)
+
+
+def write_evidence(
+    reports_path: Path,
+    thread_id: str,
+    decision: str,
+    report: str | None,
+    by: str | None,
+    sha: str | None,
+    now: Callable[[], datetime],
+) -> None:
+    """The ``.md`` (on approve) and then the ``human_decision`` event (ADR-013).
+
+    An ``OSError`` becomes a ``ValueError`` saying the same resume can be repeated.
+    """
+    try:
+        if decision == "approve" and report:
+            write_report_file(reports_path, thread_id, report)
+        write_telemetry(
+            str(reports_path),
+            thread_id,
+            {
+                "schema": TELEMETRY_SCHEMA,
+                "event": "human_decision",
+                "thread_id": thread_id,
+                "node": "human_gate",
+                "decision": decision,
+                "by": by,
+                "sha": sha,
+                "ts": now().astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            },
+        )
+    except OSError as exc:
+        reason = exc.strerror or exc
+        raise ValueError(
+            f"cannot write evidence for thread {thread_id}: {reason}; "
+            "repeat the same resume to record it"
+        ) from None
 
 
 def run_command(
@@ -294,14 +381,27 @@ def run_command(
 
     # One human decision per thread (ADR-012, ADR-014): the checkpoint and the evidence
     # in the reports dir are read before anything is created.
-    status = thread_status(thread_id, checkpoint_dir)
-    evidence = evidence_status(thread_id, reports_dir_path(reports_dir))
-    if human_decision is None and (status != "unknown" or evidence != "none"):
-        raise ValueError(f"thread {thread_id} already exists")
-    if human_decision is not None and status == "unknown":
+    reports_path = reports_dir_path(reports_dir)
+    status, values = thread_state(thread_id, checkpoint_dir)
+    evidence = evidence_status(thread_id, reports_path)
+    recover = False
+    if human_decision is None:
+        if status != "unknown" or evidence != "none":
+            raise ValueError(f"thread {thread_id} already exists")
+    elif status == "unknown":
         raise ValueError(f"unknown thread: {thread_id}")
-    if human_decision is not None and (status == "decided" or evidence == "verdict"):
+    elif status == "incomplete" or evidence == "verdict":
         raise ValueError(f"thread {thread_id} is not waiting at human_gate")
+    elif status == "decided":
+        # The decision is already final in the checkpoint; only its evidence is missing
+        # (ADR-013). It is recorded only for the same decision.
+        decided = values["human_decision"]
+        if human_decision != decided:
+            raise ValueError(
+                f"thread {thread_id} was decided as {decided}; "
+                f"repeat with --{decided} to record the evidence"
+            )
+        recover = True
 
     # The diff is read before anything is created (I4.2, I4.7).
     diff_content: str | None = None
@@ -310,9 +410,15 @@ def run_command(
             raise ValueError("diff_path is required for initial run")
         diff_content = read_diff(diff_path)
 
-    # Initialize paths
+    ensure_writable_reports_dir(reports_path)
+
+    if recover:
+        decision = values["human_decision"]
+        write_evidence(reports_path, thread_id, decision, values.get("report"), by, sha, now)
+        sys.stderr.write(f"review: evidence recovered for thread {thread_id}\n")
+        return values
+
     checkpoint_path = resolve_checkpoint_db(checkpoint_dir)
-    reports_path = resolve_reports_dir(reports_dir)
 
     # Create graph with checkpointer
     with open_saver(checkpoint_path) as saver:
@@ -320,7 +426,7 @@ def run_command(
 
         # Determine if this is a resume
         if human_decision is not None:
-            # Resume using Command - the graph will look up the checkpoint
+            # Resume using Command: from here on the decision is final (ADR-013)
             result = graph.invoke(
                 Command(resume=human_decision), config={"configurable": {"thread_id": thread_id}}
             )
@@ -334,32 +440,29 @@ def run_command(
             # Write one node event per model node that ran (schema 1, ADR-010)
             if result:
                 model_spec = redact_model_spec(getattr(model, "spec", None) if model else None)
-                for node_name in MODEL_NODES:
-                    if node_name in result.get("metrics", {}):
-                        write_telemetry(
-                            reports_path,
-                            thread_id,
-                            node_event(thread_id, node_name, model_spec, result),
-                        )
+                try:
+                    for node_name in MODEL_NODES:
+                        if node_name in result.get("metrics", {}):
+                            write_telemetry(
+                                str(reports_path),
+                                thread_id,
+                                node_event(thread_id, node_name, model_spec, result),
+                            )
+                except OSError as exc:
+                    reason = exc.strerror or exc
+                    raise ValueError(
+                        f"cannot write telemetry for thread {thread_id}: {reason}; use a new thread"
+                    ) from None
 
     if human_decision is not None:
-        # If this is an approve and we have a report, write it to file
-        if human_decision == "approve" and result and result.get("report"):
-            report_file = Path(reports_path) / f"{thread_id}.md"
-            report_file.write_text(result["report"])
-        write_telemetry(
+        write_evidence(
             reports_path,
             thread_id,
-            {
-                "schema": TELEMETRY_SCHEMA,
-                "event": "human_decision",
-                "thread_id": thread_id,
-                "node": "human_gate",
-                "decision": human_decision,
-                "by": by,
-                "sha": sha,
-                "ts": now().astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
-            },
+            human_decision,
+            result.get("report") if result else None,
+            by,
+            sha,
+            now,
         )
 
     return result
@@ -451,7 +554,7 @@ def main(argv: list[str] | None = None) -> int:
             sys.stdout.write(f"paused at human_gate: thread {args.thread}\n")
             return 0
 
-        except ValueError as exc:
+        except (ValueError, OSError) as exc:
             sys.stderr.write(f"review: {exc}\n")
             return 1
 
@@ -480,7 +583,7 @@ def main(argv: list[str] | None = None) -> int:
 
             return 0
 
-        except ValueError as exc:
+        except (ValueError, OSError) as exc:
             sys.stderr.write(f"review: {exc}\n")
             return 1
 

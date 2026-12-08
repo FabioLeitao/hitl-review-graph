@@ -179,7 +179,6 @@ def _approve_with_md_as_dir(ws: Workspace, thread: str) -> subprocess.CompletedP
 
 
 class TestI4Evidence:
-    @pending
     def test_A_I4_1_evidence_write_failure_is_repeatable(self, ws: Workspace):
         """A-I4-1 (I4.1, #25): with <thread>.md as a directory, resume --approve exits 1
         with `cannot write evidence` and no traceback; after removing the directory the
@@ -198,7 +197,6 @@ class TestI4Evidence:
         assert len(report_findings(text)) == 3, text
         assert len(ws.decisions(thread)) == 1, ws.jsonl(thread).read_text()
 
-    @pending
     def test_A_I4_2_recovery_refuses_a_different_decision(self, ws: Workspace):
         """A-I4-2 (I4.1, #25): in the state of A-I4-1, before removing the directory,
         resume --reject exits 1 with `was decided as approve`."""
