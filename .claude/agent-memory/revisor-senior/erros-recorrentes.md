@@ -22,7 +22,7 @@ metadata:
 - Na rodada de correções, um commit `test:` pode trazer código de produção e nenhum dos testes do título, com os testes chegando nos `fix:`. Confira o `git log --stat` de cada commit, não só a mensagem.
 - Teste de integração que aceita o resultado de erro (`result in ("found", "not_found", "error")`) passa com a integração quebrada. Rode o caso e peça a asserção do resultado bom.
 - Na seção "Desvios do processo", "será justificado na próxima rodada" adia o problema e não o justifica: o bloqueante continua.
-- O `run_cli` das aceitações copia o `os.environ` e só acrescenta: um teste de "variável ausente" que não a remove depende do host (com `REVIEW_API_KEY` exportada, sai 0). Rode o teste com a variável exportada.
+- O `run_cli` das aceitações copia o `os.environ` e só acrescenta: um teste de "variável ausente" que não a remove depende do host (com `REVIEW_API_KEY` exportada, sai 0). Rode o teste com a variável exportada. O conserto certo é `os.environ.copy()` + `pop` da variável. Um ambiente mínimo montado do zero descarta o `UV_PYTHON` do CI (`ci.yml`), e então o `uv run` do subprocesso segue o `.python-version` (3.12) e recria o `.venv` no meio da suíte do job 3.13.
 - Teste de erro HTTP que só confere `inconclusive attempts=2` passa igual com a porta fechada. Peça o contador de requisições no servidor local (2 por nó).
 - Aceitação escrita depois da implementação nasce verde e sem `xfail`: confira que discrimina com um controle (mesma fixture com a evidência válida deve dar `kept=1`).
 - Tirar uma asserção para "resolver" um bloqueante pode deixar um critério da issue sem teste (o critério 5 da #4, "has test"). Confira com `git grep` se o critério ainda tem teste.
