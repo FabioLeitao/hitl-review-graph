@@ -61,7 +61,7 @@ Flags:
 
 ### Provedor real (FreeLLMAPI)
 
-O CLI aceita uma flag opcional `--model` para usar um provedor de modelo real. O único provedor real implementado é um endpoint compatível com OpenAI (o FreeLLMAPI é o gateway escolhido; não foi exercitado de verdade).
+O CLI aceita uma flag opcional `--model` para usar um provedor de modelo real. O único provedor real implementado é um endpoint compatível com OpenAI (o FreeLLMAPI é o gateway escolhido; foi exercitado na rodada real E-I3-1).
 
 **Variáveis de ambiente necessárias:**
 - `REVIEW_BASE_URL` — URL base da API compatível com OpenAI (ex.: `http://<seu-host-gateway>/v1`)
@@ -76,7 +76,7 @@ export REVIEW_MODEL=gpt-4o-mini
 uv run review run examples/vulnerable.diff --thread real1 --model openai://freellmapi
 ```
 
-**Importante:** Apenas o provedor falso (`fake://...`) e um endpoint HTTP falso local foram verificados nos testes. O provedor FreeLLMAPI real **não** foi executado contra o serviço real a menos que o teste de fumaça opt-in seja explicitamente habilitado com as variáveis de ambiente `REVIEW_API_KEY`, `REVIEW_REAL_PROVIDER_SMOKE=1` e `REVIEW_SMOKE_MODEL_SPEC` definidas.
+**Importante:** Apenas o provedor falso (`fake://...`) e um endpoint HTTP falso local foram verificados nos testes. O provedor FreeLLMAPI real foi exercitado na rodada real E-I3-1 (2026-12-08, SHA `cd499c4`, modelo `poolside/laguna-xs-2.1` via auto, 10,5 s). O teste de fumaça opt-in com `REVIEW_API_KEY`, `REVIEW_REAL_PROVIDER_SMOKE=1` e `REVIEW_SMOKE_MODEL_SPEC` continua disponível para execuções ad-hoc.
 
 ## Uso como gate HITL do projectAgents
 
@@ -153,21 +153,19 @@ Medidos:
 
 ### Rodada real (E-I3-1)
 
-Uma rodada de avaliação real foi executada contra o gateway FreeLLMAPI de verdade:
+Uma rodada de avaliação real foi executada contra o gateway FreeLLMAPI de verdade em **2026-12-08**:
 
 - **SHA sob teste:** `cd499c4`
 - **Provedor:** FreeLLMAPI com `REVIEW_MODEL=auto`, que resolveu para `poolside/laguna-xs-2.1` (NVIDIA)
 - **Tempo de execução:** 10,5 s
-- **Achados:** 6/6 mantidos e ancorados; 0 descartados
-- **Re-ancoragem:** 2 achados re-ancorados (linha 12/13 → 14, linha 14/15 → 16)
-- **Nenhum** `line_out_of_tolerance` nem `ambiguous_anchor`
-- **Decisão humana** registrada no fluxo de eventos do `.jsonl`
+- **Achados:** Todos os 6 de 6 achados foram re-ancorados pelo G7 (2 por nó: segredo hardcoded linha real 14, injeção SQL linha real 16). O modelo reportou 12/14 (reviewer) e 13/15 (security, adversarial); linhas reais 14/16, dentro da tolerância 3. 0 descartados, nenhum `line_out_of_tolerance` nem `ambiguous_anchor`.
+- **Decisão humana:** `approve` registrada no fluxo de eventos do `.jsonl`
 
 Fonte: [comentário na issue #19 do GitHub](https://github.com/FabioLeitao/hitl-review-graph/issues/19#issuecomment-7529851379)
 
 ## Limitações
 
-- Provedor real não exercitado; apenas provedor falso e endpoint HTTP falso local verificados.
+- O provedor FreeLLMAPI real foi exercitado uma vez (E-I3-1, 2026-12-08, SHA `cd499c4`); execuções de rotina usam o provedor falso e o endpoint HTTP falso local.
 - A evidência é comparada ao pé da letra (o espaço em branco conta), com uma regra de fronteira de token: "x = 1" não casa mais com "x = 10". Resíduo: a regra não trata "." como parte do número, então um "x = 1" inventado ainda passa contra "x = 1.5".
 - Evidência de várias linhas: a primeira linha precisa ser o fim de uma linha do diff, as do meio iguais e a última o começo de uma linha do diff, sem remover espaços.
 - Servidor MCP é local e somente leitura; expõe apenas `read_diff_hunk` via stdio; nenhum acesso ao sistema de arquivos fora do diff sintético.
