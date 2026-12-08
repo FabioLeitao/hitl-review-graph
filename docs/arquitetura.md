@@ -22,12 +22,14 @@ Base que todo desenho e todo código do projeto seguem. Consolida, em 2026-12-08
 | `state.py` (Finding, Diff, grounding G1–G7) | só a biblioteca padrão | nada do projeto |
 | `model.py` (provedores) | biblioteca padrão | `graph`, `nodes`, `cli` |
 | `nodes/common.py` (chamada ao modelo, teto, grounding no nó, MCP) | `state`, `model`, `pydantic`, `mcp` | `cli`, `graph` |
-| `graph.py` (montagem do grafo, gate, relatório) | `state`, `nodes`, `langgraph` | `cli` |
-| `cli.py` (argumentos, saver, telemetria, saídas) | todos os acima | — |
+| `report.py` (o texto do relatório, com deduplicação; entra na I4, ADR-016) | `state` | `graph`, `nodes`, `cli`, `model` |
+| `graph.py` (montagem do grafo, gate, relatório) | `state`, `report`, `nodes`, `langgraph` | `cli` |
+| `cli.py` (argumentos, saver, telemetria, saídas, `show`) | todos os acima | — |
 | `mcp_server.py` | biblioteca padrão, `mcp` | `graph`, `nodes`, `cli` |
 
 - O grounding (o que vale como evidência) mora só em `state.py`. Os nós e o relatório chamam `ground`/`keep_grounded` e nunca reimplementam regra.
 - O saver do checkpoint é aberto num só ponto da CLI (ADR-011).
+- O texto do relatório é gerado só por `report.render_report`, usado pelo approve e pelo `show` (ADR-016).
 - Essas regras ainda não são conferidas por ferramenta; o `import-linter` está entre as ferramentas recomendadas (abaixo).
 
 ## Frontend

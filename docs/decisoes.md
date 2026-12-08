@@ -109,3 +109,50 @@ As ADR-001 a ADR-007 são as decisões que estavam nos desenhos `docs/desenho/4.
   - a checagem vem depois da carga do provedor e não cria a pasta nem o banco do checkpoint (protótipo de 2026-12-08: do contrário, o A4-C4-3 cai);
   - uma nova tentativa do mesmo SHA usa a thread `pr<n>-<sha8>.<k>`.
 - **Consequências:** a thread é imutável depois da decisão. O comportamento antigo de rodar de novo deixa de existir. O protótipo mostrou que nenhum teste da suíte dependia dele.
+
+## ADR-013: a evidência da decisão humana é recuperável
+
+- **Data:** 2026-12-08 · **Status:** aceita · **Decidiu:** arquiteto-senior (desenho I4, item I4.1, a partir da S1 da revisão do PR #23)
+- **Contexto:** o `resume` grava a decisão no checkpoint e só depois escreve o `.md` e o evento `human_decision`. Medido em 2026-12-08 no `main` `383cf48`: com a pasta de relatórios sem escrita, o `resume --approve` sai com `PermissionError` e traceback, a thread fica decidida sem evidência, e repetir o `resume` dá `is not waiting at human_gate`. O PA não tinha como distinguir "decidida com evidência" de "decidida sem evidência". No checkpoint de uma thread decidida estão `human_decision` e `report`, também medido.
+- **Decisão:**
+  - o checkpoint continua sendo o ponto onde a decisão se torna definitiva;
+  - antes de tocar o checkpoint, o `run` e o `resume` conferem se a pasta de relatórios aceita escrita (`cannot write to reports dir`, saída 1, nada criado);
+  - uma falha de escrita depois do checkpoint sai 1, sem traceback, com `cannot write evidence for thread <id>: …; repeat the same resume to record it`;
+  - o `resume` de uma thread decidida sem evento `human_decision` válido **recupera** a evidência: reescreve o `.md` a partir do `report` do estado (no approve) e acrescenta o evento com o `--by`/`--sha` da chamada e o `ts` de agora. Isso só acontece se a flag for igual à decisão gravada; se não for, sai 1 com `was decided as <d>`;
+  - o `.md` é escrito por temporário e `os.replace`. Antes do evento, uma linha cortada no fim do `.jsonl` ganha um `\n`;
+  - no `run`, a falha de escrita da telemetria depois do checkpoint sai 1 com `cannot write telemetry for thread <id>: …; use a new thread`, sem recuperação.
+  
+  Alternativa descartada: escrever a evidência antes de comprometer o checkpoint. Uma falha do checkpoint depois disso deixaria um veredito no `.jsonl` para uma thread ainda em `waiting`, e um `.md` de approve sem a decisão no estado.
+- **Consequências:** a decisão continua sendo uma só (ADR-012). A recuperação nunca escolhe uma decisão nova, e o PA distingue a falha repetível (`cannot write evidence`) da terminal (`cannot write telemetry`) pelo prefixo. O `by` e o `sha` de um evento recuperado são os da chamada repetida. A frase "na saída 1 nada é escrito" ganha essas duas exceções nomeadas.
+
+## ADR-014: a evidência também identifica a thread
+
+- **Data:** 2026-12-08 · **Status:** aceita (complementa a ADR-012) · **Decidiu:** arquiteto-senior (desenho I4, item I4.6, a partir da S8 da revisão do PR #23)
+- **Contexto:** a recusa da ADR-012 olhava só o `checkpoints.db`. Apagar o `--checkpoint-dir` e rodar a mesma thread de novo acrescentava um segundo ciclo ao `.jsonl` e deixava um `.md` de um approve antigo ao lado de um reject novo. É a evidência contraditória que a ADR-012 queria impedir, e ela acontece também com checkpoint efêmero e pasta de relatórios persistente. Medido em 2026-12-08: a própria suíte gravava em `~/.hitl-reports`, porque cinco testes não passavam `--reports-dir`.
+- **Decisão:**
+  - o `run` recusa (`already exists`) quando o checkpoint tem a thread **ou** quando já existe `<thread>.jsonl` ou `<thread>.md` na pasta de relatórios;
+  - o `resume` recusa (`is not waiting at human_gate`) quando o `.jsonl` já tem um `human_decision` válido, mesmo com o checkpoint em `waiting`;
+  - as checagens leem sem criar nada;
+  - a suíte isola `HITL_REPORTS_DIR` e `HITL_CHECKPOINT_DIR` por teste (`tests/conftest.py`).
+- **Consequências:** a thread fica imutável também do lado da evidência. Rodar de novo exige uma `--thread` nova (`pr<n>-<sha8>.<k>`); apagar pastas deixa de ser um caminho. Quem já tem `~/.hitl-reports/demo1.*` precisa usar outra thread no quickstart.
+
+## ADR-015: um `file` fora do diff não vai à telemetria
+
+- **Data:** 2026-12-08 · **Status:** aceita · **Decidiu:** arquiteto-senior (desenho I4, item I4.4, a partir da S4 da revisão do PR #23)
+- **Contexto:** o `file` de um achado é texto livre do modelo (`min_length=1`). Nos descartados `file_not_in_diff` e em `mcp_tool_calls`, ele ia ao `.jsonl`, que nasce antes da decisão humana. Uma injeção de prompt no diff pode fazer o modelo pôr ali um trecho do diff ou um segredo, contra a ADR-010 e o "never" do README.
+- **Decisão:**
+  - uma função só, `file_for_telemetry`, decide: o `file` vai ao `.jsonl` só se for um arquivo do diff; senão, vai `file: null` com `file_len`;
+  - o `FindingModel` não ganha `max_length`, porque uma resposta inteira do modelo se tornaria inválida por causa de um campo;
+  - o `schema` continua `1`: a mudança só tira de um campo valores que eram vazamento, e o contrato do PA saiu na I3, um dia antes. Se o PA depender de `file` não nulo, isso vira `schema` 2 (pergunta 3 do desenho I4).
+- **Consequências:** os nomes de arquivo do `.jsonl` passam a ser sempre caminhos do diff. Para ver o `file` inventado pelo modelo, é preciso rodar de novo.
+
+## ADR-016: o relatório é uma função pura, compartilhada pelo gate e pelo approve
+
+- **Data:** 2026-12-08 · **Status:** aceita · **Decidiu:** arquiteto-senior (desenho I4, itens I4.9 e I4.10)
+- **Contexto:** o relatório só existia depois do approve (`write_report_node`), e o humano aprovava sem ver os achados, só as contagens do `run`. Na rodada real E-I3-1, o `.md` repetiu o mesmo achado 3 vezes, uma por nó.
+- **Decisão:**
+  - `render_report(findings, diff, decisions, metrics)` num módulo novo, `report.py`, que só importa `state`;
+  - o relatório deduplica por `(file, line, evidence)`, com a linha re-ancorada, e mostra a maior severidade, o primeiro claim dessa severidade e `Reported: <n> times`;
+  - o `write_report_node` e o comando novo `review show <id>` usam a mesma função. O `show` só lê o checkpoint e troca os caracteres de controle por `\xNN` antes de imprimir;
+  - o stdout do `run` não muda.
+- **Consequências:** o que o humano vê no gate é, byte a byte, o que o approve grava (sem caracteres de controle). A telemetria por nó (`kept`) continua contando as repetições; só o `.md` deduplica.
