@@ -17,3 +17,9 @@ Dev externo: opencode (correções de código; desenhos de risco baixo e padrão
 - **Steer:** o OpenCode aceita mensagem no meio do goal (`Enter`); mande cedo e curto. Se um seletor `@` estiver aberto, resolva com `Tab` antes do `Enter`, senão o texto fica na caixa. Diálogo de permissão aberto engole o texto: resolva primeiro.
 - **Esperar sem polling:** `herdr agent wait`; ler a tela só ao fim ou quando bloquear.
 - **Conferência do PM:** `git status`, `git diff --stat`, rodar `uv run pytest -q` e `lint-here` por conta própria; commit é do PM; o dev externo não faz commit nem push.
+
+## Versões (ordem do operador, 2026-12-07)
+- Preparação mecânica da versão (CHANGELOG, contagem nos READMEs, metadados do pyproject, `uv build` + `twine check`) vai ao OpenCode.
+- A contagem de testes sai do log do CI do commit base; não se roda a suíte de novo para diff só de docs/metadados.
+- O builder-senior fica com build, twine, tag assinada e Release; o wheel e o sdist da Release saem de checkout limpo do SHA da tag (nada fora do git).
+- Briefs sem passos que não mudam o resultado: o operador odeia desperdício de tokens.
