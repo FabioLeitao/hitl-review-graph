@@ -107,10 +107,27 @@ def approve(tmp_path: Path, fixture: str, thread_id: str) -> str:
 
 
 def run_cli(
-    args: list[str], env: dict | None = None, check: bool = True
+    args: list[str], env: dict | None = None, check: bool = True, clean_env: bool = False
 ) -> subprocess.CompletedProcess:
-    """Run the review CLI with the given arguments."""
-    run_env = os.environ.copy()
+    """Run the review CLI with the given arguments.
+
+    Args:
+        args: CLI arguments
+        env: Environment variables to set (merged with base env)
+        check: Whether to raise on non-zero exit
+        clean_env: If True, start with minimal env (PATH, HOME, etc.) instead of os.environ copy
+    """
+    if clean_env:
+        # Start with minimal essential environment
+        run_env = {
+            "PATH": os.environ.get("PATH", ""),
+            "HOME": os.environ.get("HOME", ""),
+            "USER": os.environ.get("USER", ""),
+            "LANG": os.environ.get("LANG", "C.UTF-8"),
+            "LC_ALL": os.environ.get("LC_ALL", "C.UTF-8"),
+        }
+    else:
+        run_env = os.environ.copy()
     if env:
         run_env.update(env)
 
@@ -957,7 +974,8 @@ class TestC4OfflinePartsRevised:
 
     def test_A4_R2_1_invalid_thread_id_path_traversal_exits_1(self, tmp_path: Path):
         """A4-R2-1: Given `review run diff.patch --thread ../x`, then exits 1,
-        stderr starts with `review:`, no traceback, and no file is created outside reports directory."""
+        stderr has a line starting with `review:`, no traceback, and no file is created in tmp_path
+        besides the input diff file."""
         diff = tmp_path / "test.diff"
         diff.write_text(TEST_PY_DIFF)
         ckpt = tmp_path / "checkpoints"
@@ -980,78 +998,29 @@ class TestC4OfflinePartsRevised:
 
         # Should exit 1
         assert result.returncode == 1, f"Expected exit 1, got {result.returncode}: {result.stderr}"
-        # stderr should start with "review:"
-        assert "review:" in result.stderr, f"stderr should contain 'review:': {result.stderr}"
+        # stderr has a line starting with "review:"
+        stderr_lines = result.stderr.splitlines()
+        assert any(line.startswith("review:") for line in stderr_lines), (
+            f"Expected a line starting with 'review:' in stderr:\n{result.stderr}"
+        )
         # No traceback
         assert "Traceback" not in result.stderr, f"Should not have traceback: {result.stderr}"
-        # No file should be created outside reports directory (checkpoint not created)
-        assert not ckpt.exists(), "Checkpoint directory should not be created"
-        assert not reports.exists(), "Reports directory should not be created"
+        # No file should be created in tmp_path besides the input diff
+        created_files = [f for f in tmp_path.rglob("*") if f.is_file()]
+        assert created_files == [diff], f"Only input diff should exist, got: {created_files}"
 
     def test_A4_C4_3_missing_api_key_exits_1(self, tmp_path: Path):
         """A4-C4-3: Given --model openai://<model> with REVIEW_BASE_URL valid and
         REVIEW_API_KEY absent from environment, when run, then exits 1, stderr with `review:` and
         `REVIEW_API_KEY`, no traceback, no request made. Same with empty variable."""
-        import socket
-        from contextlib import closing
-
-        def find_free_port() -> int:
-            with closing(socket.socket(socket.AF_INET, socket.SOCK_STREAM)) as s:
-                s.bind(("127.0.0.1", 0))
-                return s.getsockname()[1]
-
-        port = find_free_port()
-
-        diff = tmp_path / "c43.diff"
-        diff.write_text(TEST_PY_DIFF)
-
-        # Explicitly pass environment WITHOUT REVIEW_API_KEY
-        result = run_cli(
-            [
-                "run",
-                str(diff),
-                "--thread",
-                "c43",
-                "--checkpoint-dir",
-                str(tmp_path / "c"),
-                "--reports-dir",
-                str(tmp_path / "r"),
-                "--model",
-                "openai://freellmapi",
-            ],
-            env={
-                "REVIEW_BASE_URL": f"http://127.0.0.1:{port}/v1",
-                # REVIEW_API_KEY is intentionally absent
-                "REVIEW_MODEL": "gpt-4o-mini",
-            },
-            check=False,
-        )
-
-        # Should exit 1 with message about REVIEW_API_KEY
-        assert result.returncode == 1, f"Expected exit 1, got {result.returncode}: {result.stderr}"
-        assert "review:" in result.stderr, f"Should have 'review:' in stderr: {result.stderr}"
-        assert "REVIEW_API_KEY" in result.stderr, f"Should mention REVIEW_API_KEY: {result.stderr}"
-        assert "Traceback" not in result.stderr, f"Should not have traceback: {result.stderr}"
-        assert "sk-live-QA-SECRET-0123456789" not in result.stderr, "Secret should not be leaked"
-
-    def test_A4_C4_4_http_401_counts_as_two_attempts(self, tmp_path: Path):
-        """A4-C4-4: Given a local HTTP server on 127.0.0.1 that responds 401 to all requests,
-        when run, then exits 0, stdout has `reviewer: inconclusive attempts=2`, server received 2
-        requests per node, and neither stdout nor JSONL contain the key. Repeat with 500."""
         import http.server
-        import socket
         import threading
-        from contextlib import closing
 
-        SECRET_KEY = "sk-live-QA-SECRET-0123456789"
+        class RequestCountingHandler(http.server.BaseHTTPRequestHandler):
+            request_count = 0
 
-        def find_free_port() -> int:
-            with closing(socket.socket(socket.AF_INET, socket.SOCK_STREAM)) as s:
-                s.bind(("127.0.0.1", 0))
-                return s.getsockname()[1]
-
-        class ForbiddenHandler(http.server.BaseHTTPRequestHandler):
             def do_POST(self):
+                RequestCountingHandler.request_count += 1
                 self.send_response(401)
                 self.send_header("Content-Type", "application/json")
                 self.end_headers()
@@ -1060,97 +1029,145 @@ class TestC4OfflinePartsRevised:
             def log_message(self, format, *args):
                 pass
 
-        port = find_free_port()
-        server = http.server.HTTPServer(("127.0.0.1", port), ForbiddenHandler)
+        # Use HTTPServer with port 0 to get ephemeral port
+        server = http.server.HTTPServer(("127.0.0.1", 0), RequestCountingHandler)
+        port = server.server_port
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
 
         try:
-            diff = tmp_path / "c44.diff"
+            diff = tmp_path / "c43.diff"
             diff.write_text(TEST_PY_DIFF)
-            ckpt_dir = tmp_path / "checkpoints_c44"
-            reports_dir = tmp_path / "reports_c44"
-            ckpt_dir.mkdir()
-            reports_dir.mkdir()
 
+            # Case 1: REVIEW_API_KEY absent from environment (clean_env=True)
             result = run_cli(
                 [
                     "run",
                     str(diff),
                     "--thread",
-                    "c44",
+                    "c43-absent",
                     "--checkpoint-dir",
-                    str(ckpt_dir),
+                    str(tmp_path / "c"),
                     "--reports-dir",
-                    str(reports_dir),
+                    str(tmp_path / "r"),
                     "--model",
                     "openai://freellmapi",
                 ],
                 env={
                     "REVIEW_BASE_URL": f"http://127.0.0.1:{port}/v1",
-                    "REVIEW_API_KEY": SECRET_KEY,
+                    # REVIEW_API_KEY is intentionally absent
                     "REVIEW_MODEL": "gpt-4o-mini",
                 },
+                check=False,
+                clean_env=True,
             )
 
-            # Should exit 0 (inconclusive, not error)
-            assert result.returncode == 0, (
-                f"Expected exit 0, got {result.returncode}: {result.stderr}"
+            # Should exit 1 with message about REVIEW_API_KEY
+            assert result.returncode == 1, (
+                f"Expected exit 1, got {result.returncode}: {result.stderr}"
             )
-            # stdout should show reviewer: inconclusive attempts=2
-            lines = result.stdout.splitlines()
-            assert any("reviewer: inconclusive attempts=2" in line for line in lines), (
-                f"Expected reviewer: inconclusive attempts=2 in stdout:\n{result.stdout}"
+            stderr_lines = result.stderr.splitlines()
+            assert any(line.startswith("review:") for line in stderr_lines), (
+                f"Expected a line starting with 'review:' in stderr:\n{result.stderr}"
             )
-            # Secret should NOT appear in stdout or stderr
-            out = result.stdout + result.stderr
-            assert SECRET_KEY not in out, f"Secret leaked in output: {out}"
-            # Check JSONL file doesn't contain secret
-            jsonl_file = reports_dir / "c44.jsonl"
-            assert jsonl_file.exists(), "JSONL file should exist"
-            jsonl_content = jsonl_file.read_text()
-            assert SECRET_KEY not in jsonl_content, f"Secret leaked in JSONL: {jsonl_content}"
+            assert "REVIEW_API_KEY" in result.stderr, (
+                f"Should mention REVIEW_API_KEY: {result.stderr}"
+            )
+            assert "Traceback" not in result.stderr, f"Should not have traceback: {result.stderr}"
+            assert "sk-host-key" not in result.stderr, "Secret should not be leaked"
+            # Assert server received 0 requests
+            assert RequestCountingHandler.request_count == 0, (
+                f"Expected 0 requests to server, got {RequestCountingHandler.request_count}"
+            )
+
+            # Case 2: REVIEW_API_KEY="" (empty string)
+            RequestCountingHandler.request_count = 0
+            result = run_cli(
+                [
+                    "run",
+                    str(diff),
+                    "--thread",
+                    "c43-empty",
+                    "--checkpoint-dir",
+                    str(tmp_path / "c"),
+                    "--reports-dir",
+                    str(tmp_path / "r"),
+                    "--model",
+                    "openai://freellmapi",
+                ],
+                env={
+                    "REVIEW_BASE_URL": f"http://127.0.0.1:{port}/v1",
+                    "REVIEW_API_KEY": "",  # Empty string
+                    "REVIEW_MODEL": "gpt-4o-mini",
+                },
+                check=False,
+                clean_env=True,
+            )
+
+            # Should exit 1 with message about REVIEW_API_KEY
+            assert result.returncode == 1, (
+                f"Expected exit 1, got {result.returncode}: {result.stderr}"
+            )
+            stderr_lines = result.stderr.splitlines()
+            assert any(line.startswith("review:") for line in stderr_lines), (
+                f"Expected a line starting with 'review:' in stderr:\n{result.stderr}"
+            )
+            assert "REVIEW_API_KEY" in result.stderr, (
+                f"Should mention REVIEW_API_KEY: {result.stderr}"
+            )
+            assert "Traceback" not in result.stderr, f"Should not have traceback: {result.stderr}"
+            # Assert server received 0 requests
+            assert RequestCountingHandler.request_count == 0, (
+                f"Expected 0 requests to server, got {RequestCountingHandler.request_count}"
+            )
 
         finally:
             server.shutdown()
             server.server_close()
 
-    def test_A4_C4_4_http_500_counts_as_two_attempts(self, tmp_path: Path):
-        """A4-C4-4 (repeat with 500): Given a local HTTP server on 127.0.0.1 that responds 500 to all requests,
-        when run, then exits 0, stdout has `reviewer: inconclusive attempts=2`, server received 2
-        requests per node, and neither stdout nor JSONL contain the key."""
+    @pytest.mark.parametrize(
+        "status_code,error_message",
+        [
+            (401, "unauthorized"),
+            (500, "internal server error"),
+        ],
+    )
+    def test_A4_C4_4_http_error_counts_as_two_attempts(
+        self, tmp_path: Path, status_code: int, error_message: str
+    ):
+        """A4-C4-4: Given a local HTTP server on 127.0.0.1 that responds with an error status,
+        when run, then exits 0, stdout has `reviewer: inconclusive attempts=2` for all 3 nodes,
+        server received exactly 2 requests per node (6 total for 3 nodes), and neither stdout
+        nor JSONL contain the key."""
         import http.server
-        import socket
         import threading
-        from contextlib import closing
 
         SECRET_KEY = "sk-live-QA-SECRET-0123456789"
 
-        def find_free_port() -> int:
-            with closing(socket.socket(socket.AF_INET, socket.SOCK_STREAM)) as s:
-                s.bind(("127.0.0.1", 0))
-                return s.getsockname()[1]
+        class ErrorHandler(http.server.BaseHTTPRequestHandler):
+            request_count = 0
 
-        class ServerErrorHandler(http.server.BaseHTTPRequestHandler):
             def do_POST(self):
-                self.send_response(500)
+                ErrorHandler.request_count += 1
+                self.send_response(status_code)
                 self.send_header("Content-Type", "application/json")
                 self.end_headers()
-                self.wfile.write(json.dumps({"error": "internal server error"}).encode("utf-8"))
+                self.wfile.write(json.dumps({"error": error_message}).encode("utf-8"))
 
             def log_message(self, format, *args):
                 pass
 
-        port = find_free_port()
-        server = http.server.HTTPServer(("127.0.0.1", port), ServerErrorHandler)
+        # Use HTTPServer with port 0 to get ephemeral port
+        server = http.server.HTTPServer(("127.0.0.1", 0), ErrorHandler)
+        port = server.server_port
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
 
         try:
-            diff = tmp_path / "c44b.diff"
+            diff = tmp_path / f"c44_{status_code}.diff"
             diff.write_text(TEST_PY_DIFF)
-            ckpt_dir = tmp_path / "checkpoints_c44b"
-            reports_dir = tmp_path / "reports_c44b"
+            ckpt_dir = tmp_path / f"checkpoints_c44_{status_code}"
+            reports_dir = tmp_path / f"reports_c44_{status_code}"
             ckpt_dir.mkdir()
             reports_dir.mkdir()
 
@@ -1159,7 +1176,7 @@ class TestC4OfflinePartsRevised:
                     "run",
                     str(diff),
                     "--thread",
-                    "c44b",
+                    f"c44_{status_code}",
                     "--checkpoint-dir",
                     str(ckpt_dir),
                     "--reports-dir",
@@ -1178,19 +1195,24 @@ class TestC4OfflinePartsRevised:
             assert result.returncode == 0, (
                 f"Expected exit 0, got {result.returncode}: {result.stderr}"
             )
-            # stdout should show reviewer: inconclusive attempts=2
+            # stdout should show all 3 nodes: inconclusive attempts=2
             lines = result.stdout.splitlines()
-            assert any("reviewer: inconclusive attempts=2" in line for line in lines), (
-                f"Expected reviewer: inconclusive attempts=2 in stdout:\n{result.stdout}"
-            )
+            for node in ("reviewer", "security", "adversarial"):
+                assert any(f"{node}: inconclusive attempts=2" in line for line in lines), (
+                    f"Expected {node}: inconclusive attempts=2 in stdout:\n{result.stdout}"
+                )
             # Secret should NOT appear in stdout or stderr
             out = result.stdout + result.stderr
             assert SECRET_KEY not in out, f"Secret leaked in output: {out}"
             # Check JSONL file doesn't contain secret
-            jsonl_file = reports_dir / "c44b.jsonl"
+            jsonl_file = reports_dir / f"c44_{status_code}.jsonl"
             assert jsonl_file.exists(), "JSONL file should exist"
             jsonl_content = jsonl_file.read_text()
             assert SECRET_KEY not in jsonl_content, f"Secret leaked in JSONL: {jsonl_content}"
+            # Assert server received exactly 6 requests (2 per node × 3 nodes)
+            assert ErrorHandler.request_count == 6, (
+                f"Expected 6 requests to server (2 per node × 3 nodes), got {ErrorHandler.request_count}"
+            )
 
         finally:
             server.shutdown()
