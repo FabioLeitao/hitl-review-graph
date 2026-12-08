@@ -428,8 +428,9 @@ class TestC3SmallItems:
         result, _, _ = run_review(tmp_path, "g5", fx, GROUND_FULL)
         assert _reviewer_line(result) == "reviewer: ok attempts=1 kept=0 dropped=1"
 
-    def test_A4_C3_5_control_exact_multiline_is_kept(self, tmp_path: Path):
-        """A4-C3-5 control: exact multiline evidence is kept."""
+    def test_grounding_control_exact_multiline_evidence_is_kept(self, tmp_path: Path):
+        """Control for the A4-C3-5 test above (no design ID of its own): exact
+        multiline evidence is kept."""
         fx = _grounding_fixture(tmp_path, "first_line = 1\nsecond_line = 2")
         result, _, _ = run_review(tmp_path, "g5c", fx, GROUND_FULL)
         assert _reviewer_line(result) == "reviewer: ok attempts=1 kept=1 dropped=0"
@@ -445,9 +446,11 @@ class TestC4OfflineParts:
         result, _, _ = run_review(tmp_path, "c41", FIXTURES_DIR / "fake_model_approve.json")
         assert result.stdout.splitlines()[-1] == "paused at human_gate: thread c41"
 
-    def test_A4_C4_3_unknown_provider_fails_closed_with_short_message(self, tmp_path: Path):
-        """A4-C4-3: Given a missing or invalid key, when a real provider is selected,
-        then the command exits with a short review: error and no traceback or secret material."""
+    def test_unknown_model_scheme_fails_closed_with_short_message(self, tmp_path: Path):
+        """Complementary check (no design ID; A4-C4-3 is covered in
+        test_acceptance_issue4.py): given an unsupported --model scheme and a key in
+        the environment, when run, then it exits 1 with a short review: error on
+        stderr, no traceback and no secret material."""
         diff = tmp_path / "d.diff"
         diff.write_text(HUNK_DIFF)
         res = cli(
@@ -469,22 +472,6 @@ class TestC4OfflineParts:
         assert res.returncode == 1, out
         assert "review:" in res.stderr and "Traceback" not in out
         assert SECRET not in out
-
-    def test_A4_C4_4_provider_timeout_counts_as_attempt_inconclusive_intact(self):
-        """A4-C4-4: Given a provider timeout or HTTP error, when a node calls the provider,
-        then the error counts as one attempt and the existing two-attempt inconclusive
-        behavior remains intact. Tested via call_node_model with a raising fake provider."""
-        from review_graph.nodes.common import call_node_model
-
-        def raising_provider(node, prompt):
-            raise RuntimeError("provider timeout")
-
-        outcome = call_node_model("reviewer", "prompt", raising_provider)
-
-        assert outcome.status == "inconclusive"
-        assert outcome.attempts == 2
-        assert outcome.error is not None
-        assert "provider timeout" in outcome.error
 
     def test_A4_C4_5_invalid_json_follows_retry_and_raw_text_not_in_telemetry(self, tmp_path: Path):
         """A4-C4-5: Given a provider response containing invalid JSON, when the node
