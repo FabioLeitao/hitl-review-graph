@@ -804,3 +804,93 @@ class TestGroundingG7:
 
         assert kept == ground(findings, _g7_diff()).kept
         assert [f.line for f in kept] == [14]
+
+
+# ---------------------------------------------------------------- I4.3
+
+_I4_DIFF = Diff(
+    "diff --git a/src/c.py b/src/c.py\n--- a/src/c.py\n+++ b/src/c.py\n@@ -0,0 +1,14 @@\n"
+    "+token = read()\n"
+    "+a = 1\n"
+    "+    log(a)\n"
+    "+a = 1\n"
+    "+a = 1\n"
+    "+def f(y):\n"
+    "+    z = y + 1\n"
+    "+    return z\n"
+    "+\n"
+    "+    done()\n"
+    "+x = 10\n"
+    "+x = 1\n"
+    '+feed = "\fpage"\n'
+    "+q\n"
+)
+
+
+def _synthetic_diff(rng, n_lines: int) -> tuple[Diff, list[str]]:
+    alphabet = ["a", "b", "a b", "ab", " a", "b ", "", "a_b", "ba"]
+    lines = [rng.choice(alphabet) for _ in range(n_lines)]
+    body = "".join(f"+{line}\n" for line in lines)
+    header = f"--- a/s.py\n+++ b/s.py\n@@ -0,0 +1,{n_lines} @@\n"
+    return Diff(header + body), lines
+
+
+class TestI4AnchorLines:
+    """D-I4-15 e D-I4-16: anchor_lines linear, com o mesmo resultado (I4.3)."""
+
+    @pytest.mark.parametrize(
+        ("file", "evidence", "expected"),
+        [
+            ("src/c.py", "token = read()", [1]),
+            ("src/c.py", "a = 1", [2, 4, 5]),
+            ("src/c.py", "f(y):\n    z = y + 1\n    return", [6]),
+            ("src/c.py", "return z\n\n    done", [8]),
+            ("src/c.py", "x = 1", [12]),
+            ("src/c.py", '"\fpage"', [13]),
+            ("src/other.py", "a = 1", []),
+            ("src/c.py", "q", []),
+        ],
+    )
+    def test_D_I4_15_fixed_cases(self, file, evidence, expected):
+        """D-I4-15 [guarda]: values recorded from `main` (383cf48) before the refactor."""
+        assert _I4_DIFF.anchor_lines(file, evidence) == expected
+        assert [n for n in range(0, 17) if _I4_DIFF.contains(file, evidence, n)] == expected
+
+    def test_D_I4_16_anchor_lines_matches_contains_property(self):
+        """D-I4-16 [guarda]: anchor_lines == the lines where contains(f, ev, n) holds."""
+        import random
+
+        rng = random.Random(20261208)
+        for _ in range(200):
+            diff, lines = _synthetic_diff(rng, rng.randint(1, 60))
+            numbers = sorted({n for n, _ in diff._file_hunks["s.py"]})
+            start = rng.randrange(len(lines))
+            span = rng.randint(1, 3)
+            evidence = "\n".join(lines[start : start + span]) or "a b"
+            if rng.random() < 0.3:
+                evidence = rng.choice(["a", "b", "a b", "ab", "ba"])
+            expected = [n for n in numbers if diff.contains("s.py", evidence, n)]
+            assert diff.anchor_lines("s.py", evidence) == expected, (lines, evidence)
+
+    def test_D_I4_16_anchor_lines_is_linear(self, monkeypatch):
+        """D-I4-16 [novo, custo]: at most one _match_at call per line, and no contains."""
+        body = "".join(f"+value_{i} = {i}\n" for i in range(2000))
+        diff = Diff(f"--- a/big.py\n+++ b/big.py\n@@ -0,0 +1,2000 @@\n{body}")
+        calls = {"match_at": 0, "contains": 0}
+        original_match_at = Diff._match_at
+        original_contains = Diff.contains
+
+        def counting_match_at(hunks, i, evidence_lines):
+            calls["match_at"] += 1
+            return original_match_at(hunks, i, evidence_lines)
+
+        def spy_contains(self, *args, **kwargs):
+            calls["contains"] += 1
+            return original_contains(self, *args, **kwargs)
+
+        monkeypatch.setattr(Diff, "_match_at", staticmethod(counting_match_at))
+        monkeypatch.setattr(Diff, "contains", spy_contains)
+
+        assert diff.anchor_lines("big.py", "value_7 = 7") == [8]
+        assert calls["contains"] == 0, calls
+        assert 0 < calls["match_at"] <= 2000, calls

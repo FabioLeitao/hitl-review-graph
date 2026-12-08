@@ -38,6 +38,11 @@ class Finding:
             raise ValueError("evidence cannot be empty")
 
 
+def _evidence_lines(evidence: str) -> list[str] | None:
+    """G1/G2: the evidence split on '\\n', or None when G1 refuses it."""
+    raise NotImplementedError
+
+
 @dataclass(frozen=True)
 class Diff:
     """A parsed diff with helper for evidence checking."""
@@ -184,6 +189,11 @@ class Diff:
         hunks = self._file_hunks.get(file, [])
         lines = sorted({line_num for line_num, _ in hunks})
         return [n for n in lines if self.contains(file, evidence, n)]
+
+    @staticmethod
+    def _match_at(hunks: list[tuple[int, str]], i: int, evidence_lines: list[str]) -> bool:
+        """G3/G4/G5: whether the evidence matches starting at index ``i`` of ``hunks``."""
+        raise NotImplementedError
 
     def _is_word_char(self, c: str) -> bool:
         """Check if character is a word character (alphanumeric or underscore)."""
