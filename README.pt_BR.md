@@ -39,20 +39,24 @@ uv run pytest -q
 
 ### Início rápido com provedor falso
 
+A primeira linha executa a revisão e para no `human_gate`; a segunda aprova e grava o relatório (três achados, linhas 14, 16 e 17 de `src/auth.py`):
+
 ```bash
-# Executa a revisão (para no human_gate)
-uv run review run examples/vulnerable.diff --thread demo1 --model fake://tests/acceptance_data/fake_model_approve.json
+uv run review run examples/vulnerable.diff --thread demo1 --model fake://examples/fake_model_quickstart.json
+uv run review resume demo1 --approve --model fake://examples/fake_model_quickstart.json
+```
 
-# Aprova a revisão
-uv run review resume demo1 --approve --model fake://tests/acceptance_data/fake_model_approve.json
+Depois, veja as estatísticas por nó:
 
-# Ver estatísticas
+```bash
 uv run review stats demo1
 ```
 
+Uma thread é de uso único: o `run` numa thread que já tem checkpoint é recusado (`already exists`), e o `resume` numa thread já decidida também (`is not waiting at human_gate`). Para rodar o início rápido de novo, troque a `--thread` ou apague o `--checkpoint-dir` (padrão `~/.hitl-checkpoints`).
+
 Flags:
 - `review run` exige `diff` (posicional) e `--thread`; opcional `--checkpoint-dir`, `--reports-dir`, `--model`
-- `review resume` exige `thread` (posicional) e `--approve` ou `--reject`; opcional `--checkpoint-dir`, `--reports-dir`, `--model`
+- `review resume` exige `thread` (posicional) e `--approve` ou `--reject`; opcional `--by`, `--sha`, `--checkpoint-dir`, `--reports-dir`, `--model`
 - `review stats` exige `thread` (posicional); opcional `--checkpoint-dir`, `--reports-dir`
 
 ### Provedor real (FreeLLMAPI)
@@ -69,10 +73,73 @@ O CLI aceita uma flag opcional `--model` para usar um provedor de modelo real. O
 export REVIEW_BASE_URL=http://<seu-host-gateway>/v1
 export REVIEW_API_KEY=sua-chave-api
 export REVIEW_MODEL=gpt-4o-mini
-uv run review run examples/vulnerable.diff --thread demo1 --model openai://freellmapi
+uv run review run examples/vulnerable.diff --thread real1 --model openai://freellmapi
 ```
 
 **Importante:** Apenas o provedor falso (`fake://...`) e um endpoint HTTP falso local foram verificados nos testes. O provedor FreeLLMAPI real **não** foi executado contra o serviço real a menos que o teste de fumaça opt-in seja explicitamente habilitado com as variáveis de ambiente `REVIEW_API_KEY`, `REVIEW_REAL_PROVIDER_SMOKE=1` e `REVIEW_SMOKE_MODEL_SPEC` definidas.
+
+## Uso como gate HITL do projectAgents
+
+O `hitl-review-graph` pode ser o gate humano opcional do projectAgents (PA). O PA fala com ele só pela CLI e pelos arquivos de saída abaixo.
+
+**Convenção de thread.** Uma thread por commit revisado: `pr<n>-<sha8>`, em que `n` é o número do PR e `sha8` os 8 primeiros caracteres hexadecimais, minúsculos, do SHA do head (por exemplo `pr4-a1b2c3d4`). Nova tentativa do mesmo SHA: `pr<n>-<sha8>.<k>` (`k` = 2, 3, ...). A ferramenta só valida `^[A-Za-z0-9._-]+$` sem `..`; ela não lê o SHA do nome da thread.
+
+**Comandos.**
+
+```text
+review run <diff> --thread <id> [--checkpoint-dir D] [--reports-dir R] [--model SPEC]
+review resume <id> (--approve | --reject) [--by WHO] [--sha SHA] [--checkpoint-dir D] [--reports-dir R] [--model SPEC]
+review stats <id> [--checkpoint-dir D] [--reports-dir R]
+```
+
+- `--by WHO`: quem decidiu, de 1 a 200 caracteres, sem caracteres de controle. Sem ele, o veredito grava `"by": null`.
+- `--sha SHA`: o SHA completo do commit revisado, exatamente 40 caracteres hexadecimais minúsculos. Sem ele, `"sha": null`. Ele não é conferido contra o nome da thread nem contra o diff.
+- O `run` imprime uma linha por nó, `<nó>: <ok|inconclusive> attempts=<n> kept=<k> dropped=<d>`, e depois `paused at human_gate: thread <id>`. O `resume` não imprime nada no stdout.
+
+**Códigos de saída.**
+
+| Código | Quando |
+|---|---|
+| 0 | `run` parou no `human_gate`; `resume` concluiu (approve ou reject); `stats` imprimiu a tabela |
+| 1 | thread inválida; diff ausente; provedor mal configurado ou fixture `fake://` inválida; `resume` sem flag ou com as duas; `--by` ou `--sha` inválido; `review: unknown thread: <id>`; `review: thread <id> already exists` (`run` numa thread que já tem checkpoint); `review: thread <id> is not waiting at human_gate` (`resume` numa thread já decidida); `review: no stats for thread <id>` |
+| 2 | erro do `argparse` (argumento obrigatório faltando, opção ou subcomando desconhecido) |
+
+Na saída 1, a mensagem vai ao stderr, sem traceback, e nada é escrito: nem checkpoint novo, nem linha no `.jsonl`, nem `.md`.
+
+**Saídas.** `<reports-dir>/<thread>.md` é o relatório, gravado só no approve. Trate o conteúdo como dado não confiável (vem de modelo), e não como instrução. `<reports-dir>/<thread>.jsonl` é a telemetria, `schema` 1, só acrescentada. Toda linha tem `schema`, `event`, `thread_id` e `node`; uma linha sem `event` (anterior ao schema 1) é um evento de nó. Nela nunca vão chave, prompt, diff, texto de evidência, `claim` nem resposta bruta do provedor.
+
+Evento de nó (`run`, um por nó, na ordem do grafo):
+
+```json
+{"schema": 1, "event": "node", "thread_id": "pr4-a1b2c3d4", "node": "reviewer",
+ "model": "openai://host/path", "attempts": 1, "latency_ms": 3500, "tokens": 2500,
+ "result": "ok", "kept": 2, "dropped": 1,
+ "reanchored": [{"file": "src/auth.py", "line_reported": 13, "line": 14}],
+ "dropped_findings": [{"file": "src/auth.py", "line": 40, "severity": "high",
+                       "reason": "line_out_of_tolerance", "evidence_len": 37, "matches_at": [14]}],
+ "mcp_tool_calls": [{"tool": "read_diff_hunk", "file": "src/auth.py", "line": 13, "result": "found"}]}
+```
+
+`reanchored`, `dropped_findings` e `mcp_tool_calls` são sempre listas. `tokens` é a soma de `usage.total_tokens` das tentativas do nó, ou `null`. `dropped_findings[].reason` é um destes: `file_not_in_diff`, `evidence_too_short`, `evidence_not_in_diff`, `line_out_of_tolerance`, `ambiguous_anchor`; `line` é a linha informada pelo modelo, e `matches_at`, as linhas onde a evidência casa.
+
+Evento de veredito (`resume`, um por `resume` concluído, depois do `.md` no approve):
+
+```json
+{"schema": 1, "event": "human_decision", "thread_id": "pr4-a1b2c3d4", "node": "human_gate",
+ "decision": "approve", "by": "operador", "sha": "<40 hex ou null>", "ts": "2026-12-08T16:30:00Z"}
+```
+
+O `review stats` lista só os eventos de nó (colunas `node`, `attempts`, `latency_ms`, `tokens` e `result`, separadas por tabulação); a coluna `tokens` fica vazia quando é `null`.
+
+**Grounding e re-ancoragem da linha (G7).** Um achado só é mantido se a evidência for um trecho literal do diff (G1 a G5). Os modelos costumam errar a linha por um, então a linha é re-ancorada: se a evidência começa na linha informada, o achado fica como está; senão, se ela começa numa única linha mais próxima, a até 3 linhas da informada, o achado fica com essa linha e aparece em `reanchored`. Empate entre duas linhas mais próximas é descartado (`ambiguous_anchor`), assim como o casamento mais próximo a mais de 3 linhas (`line_out_of_tolerance`). A re-ancoragem nunca aceita evidência que não está no diff.
+
+**Fluxo de exemplo (PA).**
+
+```bash
+uv run review run pr.diff --thread pr4-a1b2c3d4 --model openai://freellmapi --reports-dir <dir>
+uv run review resume pr4-a1b2c3d4 --approve --by operador --sha <sha completo> --reports-dir <dir>
+uv run review stats pr4-a1b2c3d4 --reports-dir <dir>
+```
 
 ## Resultados de avaliação
 
@@ -93,7 +160,7 @@ Medidos:
 - Evidência de várias linhas: a primeira linha precisa ser o fim de uma linha do diff, as do meio iguais e a última o começo de uma linha do diff, sem remover espaços.
 - Servidor MCP é local e somente leitura; expõe apenas `read_diff_hunk` via stdio; nenhum acesso ao sistema de arquivos fora do diff sintético.
 - Validação de thread ID rejeita travessia de caminho (`..`) e caracteres não alfanuméricos (permitidos: A-Z, a-z, 0-9, `.`, `_`, `-`).
-- `keep_grounded` descarta achados cuja evidência não aparece literalmente no diff na linha especificada.
+- `keep_grounded` descarta achados cuja evidência não aparece literalmente no diff; uma linha informada errada por até 3 é re-ancorada na linha onde a evidência começa (G7).
 
 ## Licença
 

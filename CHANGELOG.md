@@ -7,6 +7,29 @@ e o projeto usa [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Unreleased]
 
+### Added
+
+- Integração com o projectAgents como gate HITL opcional (tarefa I3, issue #19):
+  convenção de thread `pr<n>-<sha8>`, contrato da CLI e das saídas documentado nos
+  dois READMEs.
+- Re-ancoragem da linha (G7): achado com evidência literal e linha errada por até 3
+  é mantido na linha onde a evidência começa; empate e distância maior são
+  descartados com motivo.
+- Telemetria `schema` 1: eventos de nó com `reanchored`, `dropped_findings` (motivo,
+  sem o texto da evidência), `mcp_tool_calls` por nó e `tokens` do provedor; evento
+  `human_decision` no `resume`, com `--by` e `--sha` opcionais.
+- `scripts/check-all.sh`, o gate local com as mesmas checagens do CI.
+- Fixture `examples/fake_model_quickstart.json`, usada pelo início rápido.
+
+### Changed
+
+- O checkpoint é aberto com a allowlist explícita do msgpack (`Diff` e `Finding`):
+  o `resume` não emite mais o aviso de tipo não registrado e funciona com
+  `LANGGRAPH_STRICT_MSGPACK=true`.
+- `run` numa thread que já tem checkpoint e `resume` numa thread já decidida são
+  recusados com saída 1.
+- `review stats` lista só os eventos de nó.
+
 ## [0.1.0] - 2026-12-07
 
 Primeira versão publicada. Funciona como demonstração de um grafo LangGraph de revisão

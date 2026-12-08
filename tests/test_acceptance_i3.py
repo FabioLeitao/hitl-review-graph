@@ -455,7 +455,6 @@ class TestI3Integration:
                 leaked = {"evidence", "claim"} & set(item)
                 assert not leaked, f"{node}: dropped_findings item has {leaked}: {item}"
 
-    @pending
     def test_A_I3_9_readmes_document_contract_and_quickstart_works(self, ws: Workspace):
         """A-I3-9 [novo] (R6, R13): both READMEs carry the quickstart lines, a title with
         projectAgents and the contract literals; running the quickstart (dirs in

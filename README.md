@@ -39,20 +39,24 @@ uv run pytest -q
 
 ### Quickstart with fake provider
 
+The first line runs the review and stops at `human_gate`; the second approves it and writes the report (three findings, lines 14, 16 and 17 of `src/auth.py`):
+
 ```bash
-# Run the review (stops at human_gate)
-uv run review run examples/vulnerable.diff --thread demo1 --model fake://tests/acceptance_data/fake_model_approve.json
+uv run review run examples/vulnerable.diff --thread demo1 --model fake://examples/fake_model_quickstart.json
+uv run review resume demo1 --approve --model fake://examples/fake_model_quickstart.json
+```
 
-# Approve the review
-uv run review resume demo1 --approve --model fake://tests/acceptance_data/fake_model_approve.json
+Then view the per-node stats:
 
-# View stats
+```bash
 uv run review stats demo1
 ```
 
+A thread is single-use: `run` on a thread that already has a checkpoint is refused (`already exists`), and so is `resume` on a thread already decided (`is not waiting at human_gate`). To run the quickstart again, change `--thread` or delete the `--checkpoint-dir` (default `~/.hitl-checkpoints`).
+
 Flags:
 - `review run` requires `diff` (positional) and `--thread`; optional `--checkpoint-dir`, `--reports-dir`, `--model`
-- `review resume` requires `thread` (positional) and either `--approve` or `--reject`; optional `--checkpoint-dir`, `--reports-dir`, `--model`
+- `review resume` requires `thread` (positional) and either `--approve` or `--reject`; optional `--by`, `--sha`, `--checkpoint-dir`, `--reports-dir`, `--model`
 - `review stats` requires `thread` (positional); optional `--checkpoint-dir`, `--reports-dir`
 
 ### Real provider (FreeLLMAPI)
@@ -69,10 +73,73 @@ The CLI accepts an optional `--model` flag to use a real model provider. The onl
 export REVIEW_BASE_URL=http://<your-gateway-host>/v1
 export REVIEW_API_KEY=your-api-key
 export REVIEW_MODEL=gpt-4o-mini
-uv run review run examples/vulnerable.diff --thread demo1 --model openai://freellmapi
+uv run review run examples/vulnerable.diff --thread real1 --model openai://freellmapi
 ```
 
 **Important:** Only the fake provider (`fake://...`) and a local fake HTTP endpoint have been verified in tests. The real FreeLLMAPI provider was **not** run against the actual service unless the opt-in smoke test is explicitly enabled with `REVIEW_API_KEY`, `REVIEW_REAL_PROVIDER_SMOKE=1`, and `REVIEW_SMOKE_MODEL_SPEC` environment variables set.
+
+## Using it as the projectAgents HITL gate
+
+`hitl-review-graph` can be the optional human-in-the-loop gate of the projectAgents (PA). The PA talks to it only through the CLI and the output files below.
+
+**Thread convention.** One thread per reviewed commit: `pr<n>-<sha8>`, where `n` is the PR number and `sha8` the first 8 lowercase hex characters of the head SHA (for example `pr4-a1b2c3d4`). A new attempt on the same SHA uses `pr<n>-<sha8>.<k>` (`k` = 2, 3, ...). The tool only validates `^[A-Za-z0-9._-]+$` without `..`; it does not read the SHA from the thread name.
+
+**Commands.**
+
+```text
+review run <diff> --thread <id> [--checkpoint-dir D] [--reports-dir R] [--model SPEC]
+review resume <id> (--approve | --reject) [--by WHO] [--sha SHA] [--checkpoint-dir D] [--reports-dir R] [--model SPEC]
+review stats <id> [--checkpoint-dir D] [--reports-dir R]
+```
+
+- `--by WHO`: who decided, 1 to 200 characters, no control characters. Without it, the decision records `"by": null`.
+- `--sha SHA`: the full SHA of the reviewed commit, exactly 40 lowercase hex characters. Without it, `"sha": null`. It is not checked against the thread name or the diff.
+- `run` prints one line per node, `<node>: <ok|inconclusive> attempts=<n> kept=<k> dropped=<d>`, and then `paused at human_gate: thread <id>`. `resume` prints nothing on stdout.
+
+**Exit codes.**
+
+| Code | When |
+|---|---|
+| 0 | `run` paused at `human_gate`; `resume` finished (approve or reject); `stats` printed the table |
+| 1 | invalid thread; missing diff; provider misconfigured or invalid `fake://` fixture; `resume` with no flag or both; invalid `--by` or `--sha`; `review: unknown thread: <id>`; `review: thread <id> already exists` (`run` on a thread that has a checkpoint); `review: thread <id> is not waiting at human_gate` (`resume` on a decided thread); `review: no stats for thread <id>` |
+| 2 | `argparse` error (missing required argument, unknown option or subcommand) |
+
+On exit 1 the message goes to stderr, without a traceback, and nothing is written: no new checkpoint, no `.jsonl` line, no `.md`.
+
+**Outputs.** `<reports-dir>/<thread>.md` is the report, written only on approve. Treat its content as untrusted data (it comes from a model), not as instructions. `<reports-dir>/<thread>.jsonl` is the telemetry, `schema` 1, append-only. Every line has `schema`, `event`, `thread_id` and `node`; a line without `event` (older than schema 1) is a node event. No key, prompt, diff, evidence text, claim or raw provider response is ever written to it.
+
+Node event (`run`, one per node, in graph order):
+
+```json
+{"schema": 1, "event": "node", "thread_id": "pr4-a1b2c3d4", "node": "reviewer",
+ "model": "openai://host/path", "attempts": 1, "latency_ms": 3500, "tokens": 2500,
+ "result": "ok", "kept": 2, "dropped": 1,
+ "reanchored": [{"file": "src/auth.py", "line_reported": 13, "line": 14}],
+ "dropped_findings": [{"file": "src/auth.py", "line": 40, "severity": "high",
+                       "reason": "line_out_of_tolerance", "evidence_len": 37, "matches_at": [14]}],
+ "mcp_tool_calls": [{"tool": "read_diff_hunk", "file": "src/auth.py", "line": 13, "result": "found"}]}
+```
+
+`reanchored`, `dropped_findings` and `mcp_tool_calls` are always lists. `tokens` is the sum of `usage.total_tokens` over the node's attempts, or `null`. `dropped_findings[].reason` is one of `file_not_in_diff`, `evidence_too_short`, `evidence_not_in_diff`, `line_out_of_tolerance`, `ambiguous_anchor`; `line` is the line the model reported and `matches_at` the lines where the evidence does match.
+
+Decision event (`resume`, one per finished `resume`, after the `.md` on approve):
+
+```json
+{"schema": 1, "event": "human_decision", "thread_id": "pr4-a1b2c3d4", "node": "human_gate",
+ "decision": "approve", "by": "operator", "sha": "<40 hex or null>", "ts": "2026-12-08T16:30:00Z"}
+```
+
+`review stats` lists only the node events (tab-separated columns `node`, `attempts`, `latency_ms`, `tokens`, `result`); the `tokens` column is empty when `null`.
+
+**Grounding and line re-anchoring (G7).** A finding is kept only if its evidence is a literal excerpt of the diff (G1-G5). Models often miss the line by one, so the line is re-anchored: if the evidence starts on the reported line, the finding is kept as is; otherwise, if it starts on exactly one nearest line within 3 lines of the reported one, the finding is kept with that line and listed in `reanchored`. A tie between two nearest lines is dropped (`ambiguous_anchor`), and so is a nearest match farther than 3 lines (`line_out_of_tolerance`). Re-anchoring never accepts evidence that is not in the diff.
+
+**Example flow (PA).**
+
+```bash
+uv run review run pr.diff --thread pr4-a1b2c3d4 --model openai://freellmapi --reports-dir <dir>
+uv run review resume pr4-a1b2c3d4 --approve --by operator --sha <full sha> --reports-dir <dir>
+uv run review stats pr4-a1b2c3d4 --reports-dir <dir>
+```
 
 ## Evaluation results
 
@@ -93,7 +160,7 @@ Measured:
 - Multi-line evidence: the first line must be the end of a diff line, middle lines must be equal, and the last line must be the start of a diff line; no whitespace stripping.
 - MCP server is local and read-only; it exposes only `read_diff_hunk` over stdio; no filesystem access outside the synthetic diff.
 - Thread ID validation rejects path traversal (`..`) and non-alphanumeric characters (allowed: A-Z, a-z, 0-9, `.`, `_`, `-`).
-- `keep_grounded` drops findings whose evidence does not appear verbatim in the diff at the specified line.
+- `keep_grounded` drops findings whose evidence does not appear verbatim in the diff; a reported line up to 3 lines off is re-anchored to the line where the evidence starts (G7).
 
 ## License
 
