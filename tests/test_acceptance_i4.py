@@ -292,7 +292,6 @@ class TestI4ThreadIdentity:
 
 
 class TestI4Telemetry:
-    @pending
     def test_A_I4_8_file_outside_diff_not_in_jsonl(self, ws: Workspace):
         """A-I4-8 (I4.4, #28): run with fake_model_file_leak.json and vulnerable.diff.
         The .jsonl does not contain LEAK-7f3a-not-a-path; the reviewer event has a

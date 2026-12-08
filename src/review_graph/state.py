@@ -222,8 +222,14 @@ class ReviewState:
 
 
 def file_for_telemetry(file: str, diff: Diff) -> dict:
-    """``{"file": file}`` for a file of the diff, else ``{"file": None, "file_len": n}``."""
-    raise NotImplementedError
+    """``{"file": file}`` for a file of the diff, else ``{"file": None, "file_len": n}``.
+
+    A ``file`` outside the diff is free text from the model and never goes to the
+    telemetry; only its length does (ADR-015).
+    """
+    if file in diff._file_hunks:
+        return {"file": file}
+    return {"file": None, "file_len": len(file)}
 
 
 def keep_grounded(findings: list[Finding], diff: Diff) -> list[Finding]:
@@ -252,7 +258,7 @@ def ground(findings: list[Finding], diff: Diff, tolerance: int = LINE_TOLERANCE)
     def drop(finding: Finding, reason: DropReason, matches: list[int]) -> None:
         dropped.append(
             {
-                "file": finding.file,
+                **file_for_telemetry(finding.file, diff),
                 "line": finding.line,
                 "severity": finding.severity,
                 "reason": reason,
