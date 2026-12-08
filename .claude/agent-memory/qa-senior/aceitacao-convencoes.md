@@ -20,3 +20,6 @@ que não está nele.
 - Tokens: o `fake://` não fornece; prove com stub OpenAI em 127.0.0.1 (`openai://` só aceita http em localhost), com `NO_PROXY`/`no_proxy` no env.
 - `ruff format --check .` (CI) também formata blocos ```python dentro de `.md`: um desenho mal formatado derruba o CI de todo PR.
 - `lint-here` roda pyright nos testes: override de `log_message` precisa de `(self, format: str, *args: object)`.
+- Asserção sobre a saída do `stats` (ou qualquer tabela): comparar TODAS as linhas depois do cabeçalho, sem filtrar pelo valor esperado; um filtro por `NODES` escondeu a linha `human_gate` (bloqueante da revisão do PR #20).
+- Recusa por estado (thread parada x já decidida): uma perna por estado, via `parametrize`, para a falha de uma não mascarar a outra no `xfail`.
+- Ausência de texto sensível no `.jsonl`: procurar literais sem aspas (`SECRET`), porque aspas viram `\"` no JSON e a busca nunca casaria.

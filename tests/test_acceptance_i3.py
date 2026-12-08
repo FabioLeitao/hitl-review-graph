@@ -1,4 +1,4 @@
-"""Black-box acceptance tests for task I3 (issue #19, docs/desenho/I3.md, revised in db94e9c).
+"""Black-box acceptance tests for task I3 (issue #19, docs/desenho/I3.md, revised in c40e88d).
 
 Only the CLI, its stdout/stderr/exit code and the files the design names as
 outputs (`<reports-dir>/<thread>.md`, `<reports-dir>/<thread>.jsonl`, the
@@ -48,6 +48,8 @@ index 1..2 100644
 # examples/vulnerable.diff: new-file line 14 = secret, 16 = f-string, 17 = return.
 VULNERABLE_DIFF = ROOT / "examples" / "vulnerable.diff"
 SECRET = "sk-12345-hardcoded-secret"
+# The fabricated evidence of fake_model_i3_out_of_tolerance.json (security node).
+FABRICATED_EVIDENCE = "this exact string does not exist in the diff"
 
 pending = pytest.mark.xfail(strict=True, raises=AssertionError, reason="pendente: tarefa I3 (#19)")
 
@@ -191,7 +193,8 @@ class Workspace:
 
     def report(self, thread: str) -> str:
         path = self.reports / f"{thread}.md"
-        assert path.is_file(), f"{path.name} missing: {list(self.reports.iterdir())}"
+        if not path.is_file():
+            pytest.fail(f"report {path.name} missing: {list(self.reports.iterdir())}")
         return path.read_text()
 
 
@@ -199,9 +202,20 @@ def fake(path: Path) -> str:
     return f"fake://{path}"
 
 
+STATS_HEADER = "node\tattempts\tlatency_ms\ttokens\tresult"
+
+
 def table_rows(stdout: str) -> list[list[str]]:
-    """Rows of the stats table (tab-separated, empty cells kept)."""
-    return [line.split("\t") for line in stdout.splitlines() if line.split("\t")[0] in NODES]
+    """Every stats line after the header, unfiltered (tab-separated, empty cells kept)."""
+    return [line.split("\t") for line in stdout.splitlines()[1:]]
+
+
+def assert_stats_three_node_rows(stdout: str) -> None:
+    """A-I3-10: the whole stats stdout is the header plus exactly the three node rows."""
+    lines = stdout.splitlines()
+    assert lines and lines[0] == STATS_HEADER, stdout
+    assert [r[0] for r in table_rows(stdout)] == list(NODES), stdout
+    assert "human_gate" not in stdout, stdout
 
 
 def report_findings(text: str) -> list[str]:
@@ -319,7 +333,7 @@ class TestI3Integration:
         res = ws.stats(thread)
         ok(res, "stats")
         lines = res.stdout.splitlines()
-        assert lines and lines[0] == "node\tattempts\tlatency_ms\ttokens\tresult", res.stdout
+        assert lines and lines[0] == STATS_HEADER, res.stdout
         rows = table_rows(res.stdout)
         assert [r[0] for r in rows] == list(NODES), res.stdout
         nodes = {r[0]: r for r in rows}
@@ -372,10 +386,17 @@ class TestI3Integration:
         ok(ws.resume(thread, "--approve", fake(MIXED)), "resume --approve")
         text = ws.report(thread)
         assert "## Node status" in text, text
-        section = text.split("## Node status", 1)[1].splitlines()
-        assert "- reviewer: ok (attempts: 1)" in section, section
-        assert "- security: inconclusive (attempts: 2)" in section, section
-        assert "- adversarial: ok (attempts: 1)" in section, section
+        section: list[str] = []
+        for line in text.split("## Node status", 1)[1].splitlines()[1:]:
+            if line.startswith("#"):
+                break
+            if line.startswith("- "):
+                section.append(line)
+        assert section == [
+            "- reviewer: ok (attempts: 1)",
+            "- security: inconclusive (attempts: 2)",
+            "- adversarial: ok (attempts: 1)",
+        ], section
 
     @pending
     def test_A_I3_7_off_by_one_lines_are_reanchored(self, ws: Workspace):
@@ -407,7 +428,9 @@ class TestI3Integration:
     def test_A_I3_8_out_of_tolerance_and_fabricated_are_dropped_with_reason(self, ws: Workspace):
         """A-I3-8 [novo] (R5, limit): the secret's evidence at line 18 (distance 4 from
         14) is dropped as line_out_of_tolerance with matches_at [14]; fabricated
-        evidence is dropped as evidence_not_in_diff."""
+        evidence is dropped as evidence_not_in_diff. No .jsonl line carries the text of
+        a fixture evidence (fabricated included), and no dropped_findings item has the
+        keys evidence or claim (desenho c40e88d)."""
         thread = "pr4-0badf00d"
         res = ws.run(thread, fake(OUT_OF_TOLERANCE), diff=VULNERABLE_DIFF)
         prep(res, "run")
@@ -427,6 +450,13 @@ class TestI3Integration:
         assert isinstance(security, list) and len(security) == 1, events.get("security")
         assert security[0].get("reason") == "evidence_not_in_diff", security
         assert security[0].get("matches_at") == [], security
+        raw = ws.jsonl(thread).read_text()
+        for text in (SECRET, FABRICATED_EVIDENCE):
+            assert text not in raw, f"evidence text {text!r} leaked into the .jsonl"
+        for node, event in events.items():
+            for item in event.get("dropped_findings") or []:
+                leaked = {"evidence", "claim"} & set(item)
+                assert not leaked, f"{node}: dropped_findings item has {leaked}: {item}"
 
     @pending
     def test_A_I3_9_readmes_document_contract_and_quickstart_works(self, ws: Workspace):
@@ -450,7 +480,8 @@ class TestI3Integration:
     @pending
     def test_A_I3_10_approve_decision_event_with_by_and_sha(self, ws: Workspace):
         """A-I3-10 [novo] (R7): resume --approve --by qa --sha <40 hex> appends a
-        human_decision event as the last .jsonl line; stats keeps three node rows."""
+        human_decision event as the last .jsonl line; the whole stats stdout, unfiltered,
+        is the header plus exactly the three node rows, none with human_gate."""
         thread = "pr4-a1b2c3d4"
         prep(ws.run(thread, fake(MIXED)), "run")
         res = ws.resume(thread, "--approve", fake(MIXED), extra=["--by", "qa", "--sha", SHA40])
@@ -465,12 +496,13 @@ class TestI3Integration:
         assert TS_RE.match(str(last.get("ts"))), last
         stats = ws.stats(thread)
         prep(stats, "stats")
-        assert [r[0] for r in table_rows(stats.stdout)] == list(NODES), stats.stdout
+        assert_stats_three_node_rows(stats.stdout)
 
     @pending
     def test_A_I3_10_reject_decision_event_without_by_and_sha(self, ws: Workspace):
         """A-I3-10 [novo] (R7): resume --reject without --by/--sha appends a
-        human_decision event with decision reject, by None and sha None."""
+        human_decision event with decision reject, by None and sha None; the whole stats
+        stdout, unfiltered, is the header plus exactly the three node rows."""
         thread = "pr5-deadbeef"
         prep(ws.run(thread, fake(MIXED)), "run")
         prep(ws.resume(thread, "--reject", fake(MIXED)), "resume --reject")
@@ -482,7 +514,7 @@ class TestI3Integration:
         assert TS_RE.match(str(last.get("ts"))), last
         stats = ws.stats(thread)
         prep(stats, "stats")
-        assert [r[0] for r in table_rows(stats.stdout)] == list(NODES), stats.stdout
+        assert_stats_three_node_rows(stats.stdout)
 
     @pending
     def test_A_I3_11_second_resume_is_refused(self, ws: Workspace):
@@ -500,16 +532,25 @@ class TestI3Integration:
         assert (ws.reports / f"{thread}.md").read_bytes() == md_before
 
     @pending
-    def test_A_I3_11_second_run_is_refused(self, ws: Workspace):
+    @pytest.mark.parametrize("state", ["stopped_at_gate", "decided"])
+    def test_A_I3_11_second_run_is_refused(self, ws: Workspace, state: str):
         """A-I3-11 [novo] (R12): a second run on the same thread exits 1 with
-        'already exists' and does not change the .jsonl."""
+        'already exists' and does not change the .jsonl, both with the thread stopped
+        at the gate (after the first run) and already decided (after resume --approve),
+        as in D-I3-20 (desenho c40e88d)."""
         thread = "pr4-a1b2c3d4"
         prep(ws.run(thread, fake(MIXED)), "run")
+        if state == "decided":
+            prep(ws.resume(thread, "--approve", fake(MIXED)), "resume --approve")
+        md = ws.reports / f"{thread}.md"
+        md_before = md.read_bytes() if state == "decided" else None
         jsonl_before = ws.jsonl(thread).read_bytes()
         res = ws.run(thread, fake(MIXED))
         assert res.returncode == 1, f"{res.returncode}\n{res.stdout}\n{res.stderr}"
         assert "already exists" in res.stderr, res.stderr
         assert ws.jsonl(thread).read_bytes() == jsonl_before
+        if md_before is not None:
+            assert md.read_bytes() == md_before
 
     @pending
     def test_A_I3_12_mcp_calls_per_node_and_no_evidence_text(self, ws: Workspace):
@@ -542,7 +583,10 @@ class TestI3Integration:
             leg = Workspace(tmp_path / label)
             for line in (QS_RUN, QS_RESUME):
                 res = leg.quickstart(line, env)
-                assert res.returncode == 0, f"{label}: {res.returncode}\n{res.stderr}"
+                if label == "default":
+                    prep(res, f"{label}: {line}")
+                else:
+                    assert res.returncode == 0, f"{label}: {res.returncode}\n{res.stderr}"
                 stderrs.append(res.stderr)
             text = leg.report("demo1")
             assert len(report_findings(text)) == 3, f"{label}:\n{text}"
