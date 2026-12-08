@@ -45,3 +45,5 @@ metadata:
 ## Documentação
 - Um guarda novo no código (por exemplo, recusar `http://`) quebra o exemplo do README que ninguém atualizou. Confira os exemplos contra as validações novas.
 - Um PR com `Closes #<n>` e um README desatualizado deixa aberto o critério "README com diagrama, como rodar, resultados e limitações" da issue.
+- Um commit de docs com o resultado de uma rodada real acrescenta a seção nova, mas deixa no mesmo README as frases antigas de "não exercitado", e o resumo dos números diverge da fonte citada. Faça `grep` pelas frases que o desenho manda tirar e confira cada número contra o comentário-fonte.
+- Um commit "só de docs" de um épico leva junto uma mudança no `docs/operacao.md` (modo, `Dev externo:`). Sem a ordem do operador registrada (#5 ou a issue da tarefa), é bloqueante: a mudança sai do PR e vai ao `main` pelo PM.
