@@ -1376,9 +1376,14 @@ class TestI4Recovery:
         t.resume("approve", by="op", sha=SHA)
 
         assert f"review: evidence recovered for thread {t.id}" in capfd.readouterr().err
+        from review_graph.report import render_report
+
         state = _state(t)
         assert state["human_decision"] == "approve"
-        assert t.md.read_text() == state["report"]
+        expected = render_report(
+            state["findings"], state["diff"], state["decisions"], state["metrics"]
+        )
+        assert t.md.read_text() == expected == state["report"]
         assert _decisions(t) == [
             {
                 "schema": 1,
