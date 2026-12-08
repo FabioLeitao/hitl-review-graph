@@ -27,7 +27,7 @@ metadata:
 - Teste de erro HTTP que só confere `inconclusive attempts=2` passa igual com a porta fechada. Peça o contador de requisições no servidor local (2 por nó).
 - "Nada foi criado" conferido com `rglob` filtrado por `is_file()` deixa passar um diretório vazio (`checkpoints/`). Peça `list(tmp_path.rglob("*")) == [entrada]`.
 - Aceitação escrita depois da implementação nasce verde e sem `xfail`: confira que discrimina com um controle (mesma fixture com a evidência válida deve dar `kept=1`).
-- Tirar uma asserção para "resolver" um bloqueante pode deixar um critério da issue sem teste (o critério 5 da #4, "has test"). Confira com `git grep` se o critério ainda tem teste.
+- Tirar uma asserção para "resolver" um bloqueante pode deixar um critério da issue sem teste (o critério 5 da #4, "has test"). Confira com `git grep` se o critério ainda tem teste. Vale também para teste **removido** "porque já está coberto por X": leia o corpo de X. No #12, X só levantava a exceção na 1ª tentativa, e nenhum teste conferia mais o `NodeOutcome.error`.
 
 ## MCP
 - O SDK `mcp` converte uma exceção do tool (inclusive `McpError`) num resultado com `isError=True` e a mensagem como texto. Um cliente que ignora o `isError` trata o erro como resposta válida.
