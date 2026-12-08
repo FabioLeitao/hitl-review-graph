@@ -6,10 +6,15 @@ import argparse
 import json
 import os
 import re
+import sqlite3
 import sys
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, Literal, cast
 
+from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
 from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.types import Command
 
@@ -78,6 +83,47 @@ def write_telemetry(reports_path: str, thread_id: str, telemetry: dict) -> None:
         f.write(json.dumps(telemetry) + "\n")
 
 
+TELEMETRY_SCHEMA = 1
+MODEL_NODES = ("reviewer", "security", "adversarial")
+
+
+def node_event(thread_id: str, node: str, model_spec: str | None, result: dict) -> dict:
+    """Build the schema-1 node event: no evidence text, claim, prompt or raw response."""
+    metrics = result["metrics"][node]
+    return {
+        "schema": TELEMETRY_SCHEMA,
+        "event": "node",
+        "thread_id": thread_id,
+        "node": node,
+        "model": model_spec,
+        "attempts": metrics.get("attempts", 0),
+        "latency_ms": metrics.get("latency_ms", 0),
+        "tokens": metrics.get("tokens"),
+        "result": result.get("decisions", {}).get(node, "inconclusive"),
+        "kept": metrics.get("kept", 0),
+        "dropped": metrics.get("dropped", 0),
+        "reanchored": list(metrics.get("reanchored", [])),
+        "dropped_findings": list(metrics.get("dropped_findings", [])),
+        "mcp_tool_calls": list(metrics.get("mcp_tool_calls", [])),
+    }
+
+
+SHA_PATTERN = re.compile(r"^[0-9a-f]{40}$")
+CONTROL_CHARS = re.compile(r"[\x00-\x1f\x7f]")
+
+
+def validate_by(by: str | None) -> None:
+    """``--by``: 1 to 200 characters, without control characters (U+0000-U+001F, U+007F)."""
+    if by is not None and (not 1 <= len(by) <= 200 or CONTROL_CHARS.search(by)):
+        raise ValueError("invalid --by")
+
+
+def validate_sha(sha: str | None) -> None:
+    """``--sha``: exactly 40 lowercase hex characters."""
+    if sha is not None and not SHA_PATTERN.fullmatch(sha):
+        raise ValueError("invalid --sha")
+
+
 def redact_model_spec(model_spec: str | None) -> str | None:
     """Redact sensitive information from model specification for telemetry.
 
@@ -110,6 +156,51 @@ def redact_model_spec(model_spec: str | None) -> str | None:
         return model_spec
 
 
+ALLOWED_MSGPACK_MODULES = [("review_graph.state", "Diff"), ("review_graph.state", "Finding")]
+type ThreadStatus = Literal["unknown", "waiting", "decided"]
+
+
+def checkpoint_db_path(checkpoint_dir: str | None) -> Path:
+    """Path of ``checkpoints.db``, without creating anything."""
+    db_dir = Path(checkpoint_dir) if checkpoint_dir is not None else get_checkpoint_dir()
+    return db_dir / "checkpoints.db"
+
+
+@contextmanager
+def open_saver(db: str) -> Iterator[SqliteSaver]:
+    """Open the checkpoint saver with the explicit msgpack allowlist (ADR-011).
+
+    The single opening point of the checkpoint; the connection is closed on failure too.
+    Every new type stored in the graph state must enter ``ALLOWED_MSGPACK_MODULES``.
+    """
+    conn = sqlite3.connect(db, check_same_thread=False)
+    try:
+        yield SqliteSaver(
+            conn, serde=JsonPlusSerializer(allowed_msgpack_modules=ALLOWED_MSGPACK_MODULES)
+        )
+    finally:
+        conn.close()
+
+
+def thread_status(thread_id: str, checkpoint_dir: str | None) -> ThreadStatus:
+    """Where a thread stands, without creating the checkpoint dir or database.
+
+    unknown: no checkpoint; waiting: paused at human_gate; decided: anything else.
+    """
+    db = checkpoint_db_path(checkpoint_dir)
+    if not db.is_file():
+        return "unknown"
+    with open_saver(str(db)) as saver:
+        snapshot = create_review_graph(checkpointer=saver).get_state(
+            {"configurable": {"thread_id": thread_id}}
+        )
+    if not snapshot.values:
+        return "unknown"
+    if snapshot.next == ("human_gate",):
+        return "waiting"
+    return "decided"
+
+
 def run_command(
     diff_path: str | None = None,
     thread_id: str | None = None,
@@ -117,6 +208,9 @@ def run_command(
     reports_dir: str | None = None,
     human_decision: str | None = None,
     model: Provider | None = None,
+    by: str | None = None,
+    sha: str | None = None,
+    now: Callable[[], datetime] = lambda: datetime.now(UTC),
 ) -> dict | None:
     """Execute the review command.
 
@@ -132,13 +226,24 @@ def run_command(
     """
     if not thread_id:
         raise ValueError("thread_id is required")
+    validate_by(by)
+    validate_sha(sha)
+
+    # One human decision per thread (ADR-012); checked before anything is created.
+    status = thread_status(thread_id, checkpoint_dir)
+    if human_decision is None and status != "unknown":
+        raise ValueError(f"thread {thread_id} already exists")
+    if human_decision is not None and status == "unknown":
+        raise ValueError(f"unknown thread: {thread_id}")
+    if human_decision is not None and status == "decided":
+        raise ValueError(f"thread {thread_id} is not waiting at human_gate")
 
     # Initialize paths
     checkpoint_path = resolve_checkpoint_db(checkpoint_dir)
     reports_path = resolve_reports_dir(reports_dir)
 
     # Create graph with checkpointer
-    with SqliteSaver.from_conn_string(checkpoint_path) as saver:
+    with open_saver(checkpoint_path) as saver:
         graph = create_review_graph(checkpointer=saver, model=model, diff_path=diff_path)
 
         # Determine if this is a resume
@@ -162,29 +267,36 @@ def run_command(
 
             result = graph.invoke(init_state, config={"configurable": {"thread_id": thread_id}})
 
-            # Write telemetry for each model node that ran
+            # Write one node event per model node that ran (schema 1, ADR-010)
             if result:
                 model_spec = redact_model_spec(getattr(model, "spec", None) if model else None)
-                for node_name in ("reviewer", "security", "adversarial"):
+                for node_name in MODEL_NODES:
                     if node_name in result.get("metrics", {}):
-                        metrics = result["metrics"][node_name]
-                        telemetry = {
-                            "thread_id": thread_id,
-                            "node": node_name,
-                            "model": model_spec,
-                            "attempts": metrics.get("attempts", 0),
-                            "latency_ms": metrics.get("latency_ms", 0),
-                            "tokens": metrics.get("tokens"),
-                            "result": result.get("decisions", {}).get(node_name, "inconclusive"),
-                        }
-                        if "mcp_tool_calls" in result:
-                            telemetry["mcp_tool_calls"] = result["mcp_tool_calls"]
-                        write_telemetry(reports_path, thread_id, telemetry)
+                        write_telemetry(
+                            reports_path,
+                            thread_id,
+                            node_event(thread_id, node_name, model_spec, result),
+                        )
 
-    # If this is an approve and we have a report, write it to file
-    if human_decision == "approve" and result and result.get("report"):
-        report_file = Path(reports_path) / f"{thread_id}.md"
-        report_file.write_text(result["report"])
+    if human_decision is not None:
+        # If this is an approve and we have a report, write it to file
+        if human_decision == "approve" and result and result.get("report"):
+            report_file = Path(reports_path) / f"{thread_id}.md"
+            report_file.write_text(result["report"])
+        write_telemetry(
+            reports_path,
+            thread_id,
+            {
+                "schema": TELEMETRY_SCHEMA,
+                "event": "human_decision",
+                "thread_id": thread_id,
+                "node": "human_gate",
+                "decision": human_decision,
+                "by": by,
+                "sha": sha,
+                "ts": now().astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            },
+        )
 
     return result
 
@@ -194,12 +306,11 @@ def load_checkpoint(thread_id: str, checkpoint_dir: str) -> dict[str, Any] | Non
 
     Returns the state dict or None if not found.
     """
-    checkpoint_path = resolve_checkpoint_db(checkpoint_dir)
-    db_path = Path(checkpoint_path)
-    if not db_path.exists():
+    db_path = checkpoint_db_path(checkpoint_dir)
+    if not db_path.is_file():
         return None
 
-    with SqliteSaver.from_conn_string(str(db_path)) as saver:
+    with open_saver(str(db_path)) as saver:
         checkpoint = saver.get_tuple({"configurable": {"thread_id": thread_id}})
         if checkpoint:
             return cast(dict[str, Any], checkpoint.checkpoint)
@@ -209,7 +320,7 @@ def load_checkpoint(thread_id: str, checkpoint_dir: str) -> dict[str, Any] | Non
 __all__ = ["run_command", "load_checkpoint", "main"]
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
     """Main CLI entry point."""
     parser = argparse.ArgumentParser(prog="review", description="HITL Review Graph CLI")
     subparsers = parser.add_subparsers(dest="command", help="Commands")
@@ -227,6 +338,8 @@ def main() -> int:
     resume_parser.add_argument("thread", help="Thread ID")
     resume_parser.add_argument("--approve", action="store_true", help="Approve the review")
     resume_parser.add_argument("--reject", action="store_true", help="Reject the review")
+    resume_parser.add_argument("--by", help="Who decided (1-200 chars, no control chars)")
+    resume_parser.add_argument("--sha", help="Full SHA of the reviewed commit (40 hex)")
     resume_parser.add_argument("--checkpoint-dir", help="Override checkpoint directory")
     resume_parser.add_argument("--reports-dir", help="Override reports directory")
     resume_parser.add_argument("--model", help="Model provider specification")
@@ -237,7 +350,7 @@ def main() -> int:
     stats_parser.add_argument("--checkpoint-dir", help="Override checkpoint directory")
     stats_parser.add_argument("--reports-dir", help="Override reports directory")
 
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
     # Validate thread_id for all commands that use it
     thread_id = getattr(args, "thread", None)
@@ -263,7 +376,7 @@ def main() -> int:
                 sys.stdout.write(f"paused at human_gate: thread {args.thread}\n")
                 return 0
 
-            for node in ("reviewer", "security", "adversarial"):
+            for node in MODEL_NODES:
                 metrics = result.get("metrics", {}).get(node)
                 if metrics:
                     status = result.get("decisions", {}).get(node, "inconclusive")
@@ -288,16 +401,17 @@ def main() -> int:
 
         decision = "approve" if args.approve else "reject"
         try:
+            validate_by(args.by)
+            validate_sha(args.sha)
             model = load_provider(args.model) if args.model else None
-            if load_checkpoint(args.thread, args.checkpoint_dir) is None:
-                sys.stderr.write(f"review: unknown thread: {args.thread}\n")
-                return 1
-            result = run_command(
+            run_command(
                 thread_id=args.thread,
                 checkpoint_dir=args.checkpoint_dir,
                 reports_dir=args.reports_dir,
                 human_decision=decision,
                 model=model,
+                by=args.by,
+                sha=args.sha,
             )
 
             return 0
@@ -319,7 +433,10 @@ def main() -> int:
                 for line in f:
                     line = line.strip()
                     if line:
-                        events.append(json.loads(line))
+                        event = json.loads(line)
+                        # Lines without "event" predate schema 1 and are node events.
+                        if event.get("event", "node") == "node":
+                            events.append(event)
 
             if not events:
                 sys.stderr.write(f"review: no stats for thread {args.thread}\n")

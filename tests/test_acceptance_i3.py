@@ -51,8 +51,6 @@ SECRET = "sk-12345-hardcoded-secret"
 # The fabricated evidence of fake_model_i3_out_of_tolerance.json (security node).
 FABRICATED_EVIDENCE = "this exact string does not exist in the diff"
 
-pending = pytest.mark.xfail(strict=True, raises=AssertionError, reason="pendente: tarefa I3 (#19)")
-
 MIXED = FIXTURES_DIR / "fake_model_i3_mixed.json"
 TWO_INVALID = FIXTURES_DIR / "fake_model_two_invalid.json"
 OFF_BY_ONE = FIXTURES_DIR / "fake_model_real_round_off_by_one.json"
@@ -345,7 +343,6 @@ class TestI3Integration:
             assert r[2].isdigit(), f"latency_ms not an integer: {r}"
             assert r[3] == "", f"tokens must be empty without provider usage: {r}"
 
-    @pending
     def test_A_I3_4_stats_tokens_when_provider_reports_them(
         self, ws: Workspace, openai_stub: dict[str, str]
     ):
@@ -398,7 +395,6 @@ class TestI3Integration:
             "- adversarial: ok (attempts: 1)",
         ], section
 
-    @pending
     def test_A_I3_7_off_by_one_lines_are_reanchored(self, ws: Workspace):
         """A-I3-7 [novo] (R5, blocking): the real-round fixture (evidence literal, lines
         13 and 15 instead of 14 and 16) keeps both findings at the corrected lines."""
@@ -424,7 +420,6 @@ class TestI3Integration:
             )
             assert pairs == [("src/auth.py", 13, 14), ("src/auth.py", 15, 16)], (node, reanchored)
 
-    @pending
     def test_A_I3_8_out_of_tolerance_and_fabricated_are_dropped_with_reason(self, ws: Workspace):
         """A-I3-8 [novo] (R5, limit): the secret's evidence at line 18 (distance 4 from
         14) is dropped as line_out_of_tolerance with matches_at [14]; fabricated
@@ -458,7 +453,6 @@ class TestI3Integration:
                 leaked = {"evidence", "claim"} & set(item)
                 assert not leaked, f"{node}: dropped_findings item has {leaked}: {item}"
 
-    @pending
     def test_A_I3_9_readmes_document_contract_and_quickstart_works(self, ws: Workspace):
         """A-I3-9 [novo] (R6, R13): both READMEs carry the quickstart lines, a title with
         projectAgents and the contract literals; running the quickstart (dirs in
@@ -477,7 +471,6 @@ class TestI3Integration:
         assert "No valid findings" not in text, text
         assert len(report_findings(text)) == 3, text
 
-    @pending
     def test_A_I3_10_approve_decision_event_with_by_and_sha(self, ws: Workspace):
         """A-I3-10 [novo] (R7): resume --approve --by qa --sha <40 hex> appends a
         human_decision event as the last .jsonl line; the whole stats stdout, unfiltered,
@@ -498,7 +491,6 @@ class TestI3Integration:
         prep(stats, "stats")
         assert_stats_three_node_rows(stats.stdout)
 
-    @pending
     def test_A_I3_10_reject_decision_event_without_by_and_sha(self, ws: Workspace):
         """A-I3-10 [novo] (R7): resume --reject without --by/--sha appends a
         human_decision event with decision reject, by None and sha None; the whole stats
@@ -516,7 +508,6 @@ class TestI3Integration:
         prep(stats, "stats")
         assert_stats_three_node_rows(stats.stdout)
 
-    @pending
     def test_A_I3_11_second_resume_is_refused(self, ws: Workspace):
         """A-I3-11 [novo] (R12): a second resume on a decided thread exits 1 with
         'is not waiting at human_gate' and changes neither the .jsonl nor the .md."""
@@ -531,7 +522,6 @@ class TestI3Integration:
         assert ws.jsonl(thread).read_bytes() == jsonl_before
         assert (ws.reports / f"{thread}.md").read_bytes() == md_before
 
-    @pending
     @pytest.mark.parametrize("state", ["stopped_at_gate", "decided"])
     def test_A_I3_11_second_run_is_refused(self, ws: Workspace, state: str):
         """A-I3-11 [novo] (R12): a second run on the same thread exits 1 with
@@ -552,7 +542,6 @@ class TestI3Integration:
         if md_before is not None:
             assert md.read_bytes() == md_before
 
-    @pending
     def test_A_I3_12_mcp_calls_per_node_and_no_evidence_text(self, ws: Workspace):
         """A-I3-12 [novo] (R8, R10): with the quickstart, only the reviewer event has
         one mcp_tool_calls item; every node event has schema 1 and the reanchored and
@@ -572,7 +561,6 @@ class TestI3Integration:
             assert isinstance(e.get("dropped_findings"), list), e
         assert SECRET not in ws.jsonl("demo1").read_text()
 
-    @pending
     def test_A_I3_13_strict_msgpack_resume_works_without_warnings(self, tmp_path: Path):
         """A-I3-13 [novo] (R9): with LANGGRAPH_STRICT_MSGPACK=true the quickstart run and
         resume --approve exit 0 and the report has three findings; no step (with or

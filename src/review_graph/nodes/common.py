@@ -12,7 +12,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from review_graph.model import Provider
-from review_graph.state import Finding, keep_grounded
+from review_graph.state import Finding, ground
 
 MAX_ATTEMPTS = 2
 
@@ -41,6 +41,7 @@ class NodeOutcome:
     attempts: int
     latency_ms: int
     error: str | None
+    tokens: int | None = None
 
 
 def read_diff_hunk_mcp(diff_path: str, file: str, line: int) -> str | None:
@@ -92,30 +93,53 @@ async def _call_mcp_read_diff_hunk(diff_path: str, file: str, line: int) -> str 
     return text
 
 
+def _last_tokens(model: Provider) -> int | None:
+    """The provider's ``last_total_tokens`` if it is a non-negative int (bool excluded)."""
+    value = getattr(model, "last_total_tokens", None)
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        return None
+    return value
+
+
 def call_node_model(
     node: str,
     prompt: str,
     model: Provider,
     clock: Callable[[], float] = time.perf_counter,
 ) -> NodeOutcome:
-    """Call a provider at most twice and validate each response."""
+    """Call a provider at most twice and validate each response.
+
+    ``tokens`` sums the provider's reported tokens over every attempt, failed ones
+    included; it is None when no attempt reported them.
+    """
     total_latency = 0.0
     error: str | None = None
+    tokens: int | None = None
+
+    def add_tokens() -> None:
+        nonlocal tokens
+        reported = _last_tokens(model)
+        if reported is not None:
+            tokens = (tokens or 0) + reported
+
     for attempt in range(1, MAX_ATTEMPTS + 1):
         started = clock()
         try:
             response = model(node, prompt)
             outcome = NodeResponse.model_validate_json(response)
             total_latency += (clock() - started) * 1000
+            add_tokens()
             return NodeOutcome(
                 status="ok",
                 findings=outcome.findings,
                 attempts=attempt,
                 latency_ms=round(total_latency),
                 error=None,
+                tokens=tokens,
             )
         except Exception as exc:
             total_latency += (clock() - started) * 1000
+            add_tokens()
             error = str(exc)
 
     return NodeOutcome(
@@ -124,6 +148,7 @@ def call_node_model(
         attempts=MAX_ATTEMPTS,
         latency_ms=round(total_latency),
         error=error,
+        tokens=tokens,
     )
 
 
@@ -148,7 +173,8 @@ def make_model_node(
         outcome = call_node_model(name, prompt, model)
         findings = [Finding(**finding.model_dump()) for finding in outcome.findings]
 
-        # For reviewer node, fetch evidence through MCP for each finding
+        # For reviewer node, fetch evidence through MCP for each finding. The call
+        # records what the node asked for, so it uses the reported line (before G7).
         if name == "reviewer" and diff_path:
             for finding in outcome.findings:
                 try:
@@ -165,25 +191,27 @@ def make_model_node(
                     }
                 )
 
-        kept = keep_grounded(findings, diff)
+        # The state keeps the re-anchored line; G7 details go as plain dicts, so no
+        # new type enters the checkpoint (ADR-011).
+        grounding = ground(findings, diff)
         decisions = {**state.decisions, name: outcome.status}
         metrics = {
             **state.metrics,
             name: {
                 "attempts": outcome.attempts,
                 "latency_ms": outcome.latency_ms,
-                "tokens": None,
-                "kept": len(kept),
-                "dropped": len(outcome.findings) - len(kept),
+                "tokens": outcome.tokens,
+                "kept": len(grounding.kept),
+                "dropped": len(grounding.dropped),
+                "reanchored": grounding.reanchored,
+                "dropped_findings": grounding.dropped,
+                "mcp_tool_calls": mcp_tool_calls,
             },
         }
-        result = {
-            "findings": state.findings + kept,
+        return {
+            "findings": state.findings + grounding.kept,
             "decisions": decisions,
             "metrics": metrics,
         }
-        if mcp_tool_calls:
-            result["mcp_tool_calls"] = mcp_tool_calls
-        return result
 
     return node

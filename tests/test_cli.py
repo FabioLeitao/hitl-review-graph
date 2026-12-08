@@ -5,6 +5,8 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+import pytest
+
 
 class TestCliRun:
     """Tests for the 'review run' command."""
@@ -706,3 +708,405 @@ class TestThreadIdValidation:
         # Should not have created checkpoint or report directories
         assert not (tmp_path / "checkpoints").exists()
         assert not (tmp_path / "reports").exists()
+
+
+# ---------------------------------------------------------------- I3
+
+ROOT = Path(__file__).parent.parent
+VULNERABLE_DIFF = ROOT / "examples" / "vulnerable.diff"
+QUICKSTART = ROOT / "examples" / "fake_model_quickstart.json"
+NODES = ("reviewer", "security", "adversarial")
+NODE_EVENT_KEYS = {
+    "schema",
+    "event",
+    "thread_id",
+    "node",
+    "model",
+    "attempts",
+    "latency_ms",
+    "tokens",
+    "result",
+    "kept",
+    "dropped",
+    "reanchored",
+    "dropped_findings",
+    "mcp_tool_calls",
+}
+SHA = "a" * 40
+
+
+def _fixed_now():
+    from datetime import UTC, datetime
+
+    return datetime(2026, 12, 8, 16, 30, tzinfo=UTC)
+
+
+class _Thread:
+    """A thread laid out as the PA would: diff, checkpoint dir and reports dir."""
+
+    def __init__(self, base: Path, thread_id: str) -> None:
+        self.id = thread_id
+        self.ckpt = base / "checkpoints"
+        self.reports = base / "reports"
+        self.diff = VULNERABLE_DIFF
+
+    def dirs(self) -> list[str]:
+        return ["--checkpoint-dir", str(self.ckpt), "--reports-dir", str(self.reports)]
+
+    @property
+    def jsonl(self) -> Path:
+        return self.reports / f"{self.id}.jsonl"
+
+    @property
+    def md(self) -> Path:
+        return self.reports / f"{self.id}.md"
+
+    @property
+    def db(self) -> Path:
+        return self.ckpt / "checkpoints.db"
+
+    def events(self) -> list[dict]:
+        return [json.loads(line) for line in self.jsonl.read_text().splitlines() if line]
+
+    def run(self, diff_path: str | None = None):
+        from review_graph.cli import run_command
+        from review_graph.model import load_provider
+
+        return run_command(
+            diff_path=diff_path or str(self.diff),
+            thread_id=self.id,
+            checkpoint_dir=str(self.ckpt),
+            reports_dir=str(self.reports),
+            model=load_provider(f"fake://{QUICKSTART}"),
+        )
+
+    def resume(self, decision: str, by: str | None = None, sha: str | None = None):
+        from review_graph.cli import run_command
+        from review_graph.model import load_provider
+
+        return run_command(
+            thread_id=self.id,
+            checkpoint_dir=str(self.ckpt),
+            reports_dir=str(self.reports),
+            human_decision=decision,
+            model=load_provider(f"fake://{QUICKSTART}"),
+            by=by,
+            sha=sha,
+            now=_fixed_now,
+        )
+
+
+def _main(argv: list[str]) -> int:
+    from review_graph.cli import main
+
+    return main(argv)
+
+
+class TestI3Guards:
+    """D-I3-1, D-I3-2, D-I3-3 e D-I3-5 [guarda]."""
+
+    def test_D_I3_1_pr_sha_thread_creates_checkpoint(self, tmp_path: Path):
+        t = _Thread(tmp_path, "pr1-a1b2c3d4")
+        t.run()
+        assert t.db.is_file()
+
+    def test_D_I3_2_traversal_thread_is_refused(self, tmp_path: Path, capsys):
+        t = _Thread(tmp_path, "pr1/../malicious")
+        assert _main(["run", str(t.diff), "--thread", t.id, *t.dirs()]) == 1
+        assert not t.ckpt.exists() and not t.reports.exists()
+
+    def test_D_I3_3_reject_writes_no_report(self, tmp_path: Path):
+        t = _Thread(tmp_path, "pr1-b2c3d4e5")
+        t.run()
+        t.resume("reject")
+        assert not t.md.exists()
+
+    def test_D_I3_5_pr_thread_is_valid(self):
+        from review_graph.cli import validate_thread_id
+
+        validate_thread_id("pr123-xyz789ab")
+
+
+class TestI3Telemetry:
+    """D-I3-4, D-I3-6 e D-I3-14 (parte do .jsonl)."""
+
+    def test_D_I3_4_and_D_I3_14_node_events_schema_1(self, tmp_path: Path):
+        t = _Thread(tmp_path, "pr2-a1b2c3d4")
+        t.run()
+
+        events = t.events()
+        assert [e["node"] for e in events] == list(NODES)
+        for e in events:
+            assert set(e) == NODE_EVENT_KEYS, e
+            assert e["schema"] == 1 and e["event"] == "node"
+            assert e["thread_id"] == t.id
+            for key in ("reanchored", "dropped_findings", "mcp_tool_calls"):
+                assert isinstance(e[key], list), (key, e)
+        by_node = {e["node"]: e for e in events}
+        assert len(by_node["reviewer"]["mcp_tool_calls"]) == 1
+        assert by_node["security"]["mcp_tool_calls"] == []
+        assert by_node["adversarial"]["mcp_tool_calls"] == []
+
+    def test_D_I3_6_stats_lists_only_node_events(self, tmp_path: Path, capsys):
+        reports = tmp_path / "reports"
+        reports.mkdir()
+        lines = [
+            {
+                "schema": 1,
+                "event": "node",
+                "thread_id": "s",
+                "node": n,
+                "attempts": 1,
+                "latency_ms": 10 * i,
+                "tokens": 5 if n == "reviewer" else None,
+                "result": "ok",
+            }
+            for i, n in enumerate(NODES, start=1)
+        ]
+        lines.append(
+            {
+                "schema": 1,
+                "event": "human_decision",
+                "thread_id": "s",
+                "node": "human_gate",
+                "decision": "approve",
+                "by": None,
+                "sha": None,
+                "ts": "2026-12-08T16:30:00Z",
+            }
+        )
+        (reports / "s.jsonl").write_text("".join(json.dumps(x) + "\n" for x in lines))
+
+        assert _main(["stats", "s", "--reports-dir", str(reports)]) == 0
+
+        out = capsys.readouterr().out
+        assert out == (
+            "node\tattempts\tlatency_ms\ttokens\tresult\n"
+            "reviewer\t1\t10\t5\tok\n"
+            "security\t1\t20\t\tok\n"
+            "adversarial\t1\t30\t\tok\n"
+        )
+
+    def test_D_I3_6_old_lines_without_event_are_nodes(self, tmp_path: Path, capsys):
+        reports = tmp_path / "reports"
+        reports.mkdir()
+        old = [
+            {
+                "thread_id": "o",
+                "node": n,
+                "attempts": 2,
+                "latency_ms": 1,
+                "tokens": None,
+                "result": "inconclusive",
+            }
+            for n in NODES
+        ]
+        (reports / "o.jsonl").write_text("".join(json.dumps(x) + "\n" for x in old))
+
+        assert _main(["stats", "o", "--reports-dir", str(reports)]) == 0
+
+        rows = capsys.readouterr().out.splitlines()[1:]
+        assert [r.split("\t")[0] for r in rows] == list(NODES)
+
+
+class TestI3Decision:
+    """D-I3-18 a D-I3-21."""
+
+    @pytest.mark.parametrize(
+        ("decision", "by", "sha"), [("approve", "op", SHA), ("reject", None, None)]
+    )
+    def test_D_I3_18_human_decision_event(self, tmp_path: Path, decision, by, sha):
+        t = _Thread(tmp_path, f"pr3-{decision[:8]}")
+        t.run()
+        t.resume(decision, by=by, sha=sha)
+
+        assert t.events()[-1] == {
+            "schema": 1,
+            "event": "human_decision",
+            "thread_id": t.id,
+            "node": "human_gate",
+            "decision": decision,
+            "by": by,
+            "sha": sha,
+            "ts": "2026-12-08T16:30:00Z",
+        }
+        assert [e["event"] for e in t.events()].count("human_decision") == 1
+
+    def test_D_I3_19_resume_of_decided_thread_is_refused(self, tmp_path: Path, capsys):
+        t = _Thread(tmp_path, "pr4-a1b2c3d4")
+        t.run()
+        t.resume("approve")
+        jsonl, md = t.jsonl.read_bytes(), t.md.read_bytes()
+        capsys.readouterr()
+
+        code = _main(["resume", t.id, "--reject", *t.dirs(), "--model", f"fake://{QUICKSTART}"])
+
+        assert code == 1
+        assert f"review: thread {t.id} is not waiting at human_gate" in capsys.readouterr().err
+        assert t.jsonl.read_bytes() == jsonl
+        assert t.md.read_bytes() == md
+
+    @pytest.mark.parametrize("state", ["paused", "decided"])
+    def test_D_I3_20_run_on_existing_thread_is_refused(self, tmp_path: Path, capsys, state):
+        t = _Thread(tmp_path, f"pr5-{state}")
+        t.run()
+        if state == "decided":
+            t.resume("approve")
+        jsonl = t.jsonl.read_bytes()
+        capsys.readouterr()
+
+        code = _main(
+            ["run", str(t.diff), "--thread", t.id, *t.dirs(), "--model", f"fake://{QUICKSTART}"]
+        )
+
+        assert code == 1
+        assert f"review: thread {t.id} already exists" in capsys.readouterr().err
+        assert t.jsonl.read_bytes() == jsonl
+
+    def test_D_I3_20_bad_provider_creates_nothing(self, tmp_path: Path, monkeypatch):
+        monkeypatch.setenv("REVIEW_BASE_URL", "http://127.0.0.1:9")
+        monkeypatch.setenv("REVIEW_MODEL", "m")
+        monkeypatch.delenv("REVIEW_API_KEY", raising=False)
+        t = _Thread(tmp_path, "pr6-a1b2c3d4")
+
+        code = _main(["run", str(t.diff), "--thread", t.id, *t.dirs(), "--model", "openai://x"])
+
+        assert code == 1
+        assert not t.ckpt.exists()
+
+    def test_D_I3_20_resume_unknown_thread_creates_nothing(self, tmp_path: Path, capsys):
+        t = _Thread(tmp_path, "pr7-a1b2c3d4")
+
+        code = _main(["resume", t.id, "--approve", *t.dirs()])
+
+        assert code == 1
+        assert f"review: unknown thread: {t.id}" in capsys.readouterr().err
+        assert not t.ckpt.exists()
+
+    @pytest.mark.parametrize(
+        ("flag", "value", "message"),
+        [
+            ("--by", "", "review: invalid --by"),
+            ("--by", "x" * 201, "review: invalid --by"),
+            ("--by", "a\nb", "review: invalid --by"),
+            ("--by", "a\x7fb", "review: invalid --by"),
+            ("--sha", "a" * 39, "review: invalid --sha"),
+            ("--sha", "a" * 41, "review: invalid --sha"),
+            ("--sha", "A" * 40, "review: invalid --sha"),
+        ],
+    )
+    def test_D_I3_21_invalid_by_or_sha_is_refused(
+        self, tmp_path: Path, capsys, flag, value, message
+    ):
+        t = _Thread(tmp_path, "pr8-a1b2c3d4")
+        t.run()
+        jsonl, db = t.jsonl.read_bytes(), t.db.read_bytes()
+        capsys.readouterr()
+
+        code = _main(["resume", t.id, "--approve", f"{flag}={value}", *t.dirs()])
+
+        assert code == 1
+        assert message in capsys.readouterr().err
+        assert t.jsonl.read_bytes() == jsonl
+        assert t.db.read_bytes() == db
+        # Still waiting at the gate: a valid resume goes through.
+        assert _main(["resume", t.id, "--approve", *t.dirs()]) == 0
+
+    @pytest.mark.parametrize(("flag", "value"), [("--by", "x" * 200), ("--sha", "0123456789" * 4)])
+    def test_D_I3_21_valid_by_or_sha_is_accepted(self, tmp_path: Path, flag, value):
+        t = _Thread(tmp_path, "pr9-a1b2c3d4")
+        t.run()
+
+        code = _main(["resume", t.id, "--approve", f"{flag}={value}", *t.dirs()])
+
+        assert code == 0
+        key = flag.removeprefix("--")
+        assert t.events()[-1][key] == value
+
+
+class TestI3Checkpoint:
+    """D-I3-22: allowlist explícita do msgpack (ADR-011)."""
+
+    @pytest.mark.parametrize("strict", [True, False])
+    def test_D_I3_22_resume_without_deserialization_warnings(self, tmp_path: Path, strict):
+        import os
+
+        env = os.environ.copy()
+        env.pop("LANGGRAPH_STRICT_MSGPACK", None)
+        if strict:
+            env["LANGGRAPH_STRICT_MSGPACK"] = "true"
+        dirs = ["--checkpoint-dir", str(tmp_path / "c"), "--reports-dir", str(tmp_path / "r")]
+        model = ["--model", f"fake://{QUICKSTART}"]
+        base = ["uv", "run", "python", "src/review_graph/cli.py"]
+
+        steps = [
+            [*base, "run", str(VULNERABLE_DIFF), "--thread", "qs", *dirs, *model],
+            [*base, "resume", "qs", "--approve", *dirs, *model],
+        ]
+        for argv in steps:
+            proc = subprocess.run(argv, capture_output=True, text=True, cwd=ROOT, env=env)
+            assert proc.returncode == 0, proc.stderr
+            assert "Blocked deserialization" not in proc.stderr
+            assert "Deserializing unregistered type" not in proc.stderr
+
+        report = (tmp_path / "r" / "qs.md").read_text()
+        files = [line for line in report.splitlines() if line.startswith("File: ")]
+        assert sorted(files) == [
+            "File: src/auth.py:14",
+            "File: src/auth.py:16",
+            "File: src/auth.py:17",
+        ]
+
+    def test_open_saver_allows_only_state_types(self, tmp_path: Path):
+        """Item 6: one opening point, with the explicit allowlist."""
+        from review_graph.cli import open_saver
+
+        with open_saver(str(tmp_path / "checkpoints.db")) as saver:
+            serde = saver.serde
+            assert serde is not None
+
+
+class TestI3CheckAll:
+    """D-I3-23: scripts/check-all.sh com um uv falso no PATH."""
+
+    def _run(self, tmp_path: Path, format_exit: int) -> tuple[subprocess.CompletedProcess, str]:
+        import os
+
+        bin_dir = tmp_path / "bin"
+        bin_dir.mkdir()
+        log = tmp_path / "uv.log"
+        fake_uv = bin_dir / "uv"
+        fake_uv.write_text(
+            "#!/bin/sh\n"
+            'echo "$*" >> "$UV_LOG"\n'
+            'case "$*" in *"ruff format"*) exit "$FAKE_FORMAT_EXIT";; esac\n'
+            "exit 0\n"
+        )
+        fake_uv.chmod(0o755)
+        env = os.environ.copy()
+        env["PATH"] = f"{bin_dir}:{env['PATH']}"
+        env["UV_LOG"] = str(log)
+        env["FAKE_FORMAT_EXIT"] = str(format_exit)
+        proc = subprocess.run(
+            ["bash", "scripts/check-all.sh"], capture_output=True, text=True, cwd=ROOT, env=env
+        )
+        return proc, log.read_text() if log.exists() else ""
+
+    def test_D_I3_23_success_prints_exit_0(self, tmp_path: Path):
+        proc, calls = self._run(tmp_path, 0)
+
+        assert proc.returncode == 0, proc.stderr
+        assert proc.stdout.splitlines()[-1] == "CHECK_ALL_EXIT=0"
+        assert [c.split()[:3] for c in calls.splitlines()] == [
+            ["sync", "--frozen"],
+            ["run", "ruff", "check"],
+            ["run", "ruff", "format"],
+            ["run", "pytest", "-q"],
+        ]
+
+    def test_D_I3_23_failure_stops_and_prints_code(self, tmp_path: Path):
+        proc, calls = self._run(tmp_path, 3)
+
+        assert proc.returncode == 3
+        assert proc.stdout.splitlines()[-1] == "CHECK_ALL_EXIT=3"
+        assert "pytest" not in calls

@@ -1,0 +1,1 @@
+- [I3 integração com o PA](project_i3_integracao_pa.md) — PR do épico I3, passos 8/9 pendentes do operador, rótulo em andamento inexistente

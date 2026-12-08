@@ -279,9 +279,9 @@ index 123..456 100644
             config={"configurable": {"thread_id": "mcp-test"}},
         )
 
-        # Verify MCP tool calls were recorded for reviewer
-        assert "mcp_tool_calls" in result, "mcp_tool_calls should be recorded"
-        mcp_calls = result["mcp_tool_calls"]
+        # Verify MCP tool calls were recorded for reviewer, per node
+        # (docs/desenho/I3.md, "Testes existentes que mudam por contrato").
+        mcp_calls = result["metrics"]["reviewer"]["mcp_tool_calls"]
         assert len(mcp_calls) == 1, f"Expected 1 MCP call, got {len(mcp_calls)}"
         call = mcp_calls[0]
         assert call["tool"] == "read_diff_hunk"

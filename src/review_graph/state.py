@@ -4,8 +4,17 @@ from __future__ import annotations
 
 import functools
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Literal
+
+LINE_TOLERANCE = 3
+DropReason = Literal[
+    "file_not_in_diff",
+    "evidence_too_short",
+    "evidence_not_in_diff",
+    "line_out_of_tolerance",
+    "ambiguous_anchor",
+]
 
 
 @dataclass(frozen=True)
@@ -167,6 +176,15 @@ class Diff:
                     return True
             return False
 
+    def anchor_lines(self, file: str, evidence: str) -> list[int]:
+        """Lines, ascending, where the evidence starts and matches by G1-G5; [] if none.
+
+        Reuses ``contains`` line by line, so G1-G5 live in one place.
+        """
+        hunks = self._file_hunks.get(file, [])
+        lines = sorted({line_num for line_num, _ in hunks})
+        return [n for n in lines if self.contains(file, evidence, n)]
+
     def _is_word_char(self, c: str) -> bool:
         """Check if character is a word character (alphanumeric or underscore)."""
         return c.isalnum() or c == "_"
@@ -214,11 +232,63 @@ class ReviewState:
 
 
 def keep_grounded(findings: list[Finding], diff: Diff) -> list[Finding]:
-    """Drop findings whose evidence is not a literal excerpt of the diff.
+    """Keep the grounded findings (G1-G7), with the line re-anchored: ``ground(...).kept``."""
+    return ground(findings, diff).kept
 
-    Evidence must:
-    - Be at least 2 characters long
-    - Exist as a contiguous substring in the diff for the given file
-    - Match at the Finding's line number (if the line exists in the diff)
+
+@dataclass(frozen=True)
+class GroundingResult:
+    """Outcome of G7 for a list of findings (never stored in the graph state)."""
+
+    kept: list[Finding]
+    reanchored: list[dict]
+    dropped: list[dict]
+
+
+def ground(findings: list[Finding], diff: Diff, tolerance: int = LINE_TOLERANCE) -> GroundingResult:
+    """Apply G1-G7: keep, re-anchor or drop each finding (docs/desenho/I3.md, item 1).
+
+    The dropped summaries carry no evidence text and no claim, only its length.
     """
-    return [f for f in findings if diff.contains(f.file, f.evidence, f.line)]
+    kept: list[Finding] = []
+    reanchored: list[dict] = []
+    dropped: list[dict] = []
+
+    def drop(finding: Finding, reason: DropReason, matches: list[int]) -> None:
+        dropped.append(
+            {
+                "file": finding.file,
+                "line": finding.line,
+                "severity": finding.severity,
+                "reason": reason,
+                "evidence_len": len(finding.evidence),
+                "matches_at": matches,
+            }
+        )
+
+    for finding in findings:
+        if finding.file not in diff._file_hunks:
+            drop(finding, "file_not_in_diff", [])
+            continue
+        if len(finding.evidence.strip()) < 2:
+            drop(finding, "evidence_too_short", [])
+            continue
+        matches = diff.anchor_lines(finding.file, finding.evidence)
+        if not matches:
+            drop(finding, "evidence_not_in_diff", [])
+            continue
+        if finding.line in matches:
+            kept.append(finding)
+            continue
+        distance = min(abs(m - finding.line) for m in matches)
+        if distance > tolerance:
+            drop(finding, "line_out_of_tolerance", matches)
+            continue
+        nearest = [m for m in matches if abs(m - finding.line) == distance]
+        if len(nearest) > 1:
+            drop(finding, "ambiguous_anchor", matches)
+            continue
+        kept.append(replace(finding, line=nearest[0]))
+        reanchored.append({"file": finding.file, "line_reported": finding.line, "line": nearest[0]})
+
+    return GroundingResult(kept=kept, reanchored=reanchored, dropped=dropped)

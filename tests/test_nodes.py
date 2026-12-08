@@ -1,6 +1,8 @@
 """Tests for model-node validation and retry behavior."""
 
 import json
+from pathlib import Path
+from typing import Any, cast
 
 import pytest
 from pydantic import ValidationError
@@ -141,3 +143,115 @@ def test_mcp_call_error_is_not_wrapped_in_exception_group():
     diff = pathlib.Path(__file__).resolve().parent.parent / "examples" / "vulnerable.diff"
     with pytest.raises(McpCallError):
         read_diff_hunk_mcp(str(diff), "../x", 1)
+
+
+# ---------------------------------------------------------------- I3
+
+VULNERABLE_DIFF = Path(__file__).resolve().parent.parent / "examples" / "vulnerable.diff"
+SECRET_EVIDENCE = 'secret_key = "sk-12345-hardcoded-secret"'
+
+
+def _finding(line: int, evidence: str, severity: str = "critical") -> dict:
+    return {
+        "file": "src/auth.py",
+        "line": line,
+        "severity": severity,
+        "claim": "a claim that must not leak",
+        "evidence": evidence,
+    }
+
+
+def test_D_I3_14_mcp_tool_calls_are_per_node():
+    """D-I3-14: only the reviewer's metrics carry the MCP call; the others get []."""
+    from review_graph.graph import ReviewState, create_review_graph
+
+    def provider(node, prompt):
+        if node == "reviewer":
+            return json.dumps({"findings": [_finding(13, SECRET_EVIDENCE)]})
+        return json.dumps({"findings": []})
+
+    graph = create_review_graph(model=provider, diff_path=str(VULNERABLE_DIFF))
+    result = cast(Any, graph).invoke(
+        ReviewState(diff=Diff(VULNERABLE_DIFF.read_text()), thread_id="d-i3-14"),
+        config={"configurable": {"thread_id": "d-i3-14"}},
+    )
+
+    metrics = result["metrics"]
+    assert len(metrics["reviewer"]["mcp_tool_calls"]) == 1
+    assert metrics["reviewer"]["mcp_tool_calls"][0]["line"] == 13  # the reported line
+    assert metrics["security"]["mcp_tool_calls"] == []
+    assert metrics["adversarial"]["mcp_tool_calls"] == []
+    assert result.get("mcp_tool_calls", []) == []
+
+
+def test_D_I3_15_node_metrics_carry_reanchored_and_dropped():
+    """D-I3-15: one re-anchored and one dropped finding, summarized without text."""
+    from review_graph.graph import ReviewState
+
+    state = ReviewState(diff=Diff(VULNERABLE_DIFF.read_text()), thread_id="d-i3-15")
+
+    def model(node, prompt):
+        return json.dumps(
+            {
+                "findings": [
+                    _finding(13, SECRET_EVIDENCE),
+                    _finding(20, "this exact string does not exist in the diff", "high"),
+                ]
+            }
+        )
+
+    result = make_model_node("security", model)(state)
+
+    metrics = result["metrics"]["security"]
+    assert metrics["kept"] == 1
+    assert metrics["dropped"] == 1
+    assert metrics["reanchored"] == [{"file": "src/auth.py", "line_reported": 13, "line": 14}]
+    assert len(metrics["dropped_findings"]) == 1
+    dropped = metrics["dropped_findings"][0]
+    assert dropped["reason"] == "evidence_not_in_diff"
+    assert "evidence" not in dropped and "claim" not in dropped
+    assert metrics["mcp_tool_calls"] == []
+    # The state keeps the corrected line (risk "O relatório re-checa o grounding").
+    assert [f.line for f in result["findings"]] == [14]
+
+
+class _TokenProvider:
+    """Provider that reports tokens: 100 on an invalid answer, then 50 on a valid one."""
+
+    def __init__(self, first: str = "invalid") -> None:
+        self.calls = 0
+        self.first = first
+        self.last_total_tokens: object = None
+
+    def __call__(self, node: str, prompt: str) -> str:
+        self.calls += 1
+        if self.calls == 1:
+            self.last_total_tokens = 100
+            if self.first == "raise":
+                raise RuntimeError("provider down")
+            return "not json"
+        self.last_total_tokens = 50
+        return json.dumps({"findings": []})
+
+
+@pytest.mark.parametrize("first", ["invalid", "raise"])
+def test_D_I3_16_tokens_summed_over_attempts(first):
+    """D-I3-16: 100 (failed attempt) + 50 (valid) = 150."""
+    outcome = call_node_model("reviewer", "prompt", _TokenProvider(first))
+
+    assert outcome.status == "ok"
+    assert outcome.tokens == 150
+
+
+def test_D_I3_16_tokens_none_without_attribute_or_with_bool():
+    """D-I3-16: no attribute -> None; ``last_total_tokens = True`` -> None."""
+    plain = call_node_model("reviewer", "prompt", lambda node, prompt: '{"findings": []}')
+    assert plain.tokens is None
+
+    class BoolProvider:
+        last_total_tokens = True
+
+        def __call__(self, node: str, prompt: str) -> str:
+            return '{"findings": []}'
+
+    assert call_node_model("reviewer", "prompt", BoolProvider()).tokens is None

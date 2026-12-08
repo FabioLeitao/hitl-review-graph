@@ -450,3 +450,68 @@ class TestOpenAIProvider:
 
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])
+
+
+# ---------------------------------------------------------------- I3: tokens
+
+
+class _QueueHandler(http.server.BaseHTTPRequestHandler):
+    """Answers each POST with the next queued body (OpenAI chat completion shape)."""
+
+    queue: list[dict] = []
+
+    def do_POST(self):  # noqa: N802 (http.server API)
+        self.rfile.read(int(self.headers.get("Content-Length", 0)))
+        body = json.dumps(self.queue.pop(0)).encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, format, *args):  # noqa: A002
+        pass
+
+
+def _completion(content: str, usage: dict | None = None) -> dict:
+    data: dict = {"choices": [{"message": {"content": content}}]}
+    if usage is not None:
+        data["usage"] = usage
+    return data
+
+
+def test_D_I3_17_openai_provider_reports_total_tokens(monkeypatch):
+    """D-I3-17: usage.total_tokens -> last_total_tokens; reset to None on each call."""
+    monkeypatch.setenv("NO_PROXY", "127.0.0.1,localhost")
+    monkeypatch.setenv("no_proxy", "127.0.0.1,localhost")
+    valid = json.dumps({"findings": []})
+
+    class Handler(_QueueHandler):
+        queue = [
+            _completion(valid, {"total_tokens": 42}),
+            _completion(valid),
+            _completion("not json", {"total_tokens": 7}),
+            _completion(valid, {"total_tokens": True}),
+        ]
+
+    server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        port = server.server_address[1]
+        provider = OpenAIProvider(f"http://127.0.0.1:{port}", "k", "m", "openai://x")
+
+        provider("reviewer", "p")
+        assert provider.last_total_tokens == 42
+
+        provider("reviewer", "p")  # no usage after a call that had it
+        assert provider.last_total_tokens is None
+
+        provider("reviewer", "p")  # invalid content still records usage
+        assert provider.last_total_tokens == 7
+
+        provider("reviewer", "p")  # bool is not a token count
+        assert provider.last_total_tokens is None
+    finally:
+        server.shutdown()
+        server.server_close()
