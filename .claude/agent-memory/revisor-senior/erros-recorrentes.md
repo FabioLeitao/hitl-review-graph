@@ -37,6 +37,9 @@ metadata:
 ## Provedor HTTP (`urllib`)
 - O `urllib` segue 301/302/303 de um POST copiando o `Authorization` para qualquer host. Exemplos com `http://` mandam o Bearer em texto aberto.
 
+## Empacotamento (sdist do hatchling)
+- O hatchling só lê o `.gitignore` da raiz. Ignora o `.gitignore` aninhado (`.claude/seguranca/`) e o ignore global do git (`.ai-memory.toml`, `.claude/settings.local.json`). Um `exclude` pontual só cobre o que vazou da última vez. Confira a lista do sdist sem pôr o PR no disco: `SdistBuilder(root, config=tomllib.loads(git show <sha>:pyproject.toml)).recurse_included_files()` contra o `git ls-files`, com o `main` como controle.
+
 ## Documentação
 - Um guarda novo no código (por exemplo, recusar `http://`) quebra o exemplo do README que ninguém atualizou. Confira os exemplos contra as validações novas.
 - Um PR com `Closes #<n>` e um README desatualizado deixa aberto o critério "README com diagrama, como rodar, resultados e limitações" da issue.
