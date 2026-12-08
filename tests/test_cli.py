@@ -1549,3 +1549,99 @@ class TestI4Recovery:
 
         assert _state(t)["human_decision"] == "reject"
         assert thread_status(t.id, str(t.ckpt)) == "decided"
+
+
+def _listing(*dirs: Path) -> list[str]:
+    return sorted(str(p) for d in dirs if d.exists() for p in d.rglob("*"))
+
+
+class TestI4Show:
+    """D-I4-28 a D-I4-30 e a parte do show do D-I4-31: `review show` (I4.10)."""
+
+    def test_D_I4_28_show_prints_the_report_the_approve_writes(self, tmp_path: Path, capfd):
+        from review_graph.report import render_report
+
+        t = _Thread(tmp_path, "pr34-a1b2c3d4")
+        t.run()
+        before = _listing(t.ckpt, t.reports)
+        capfd.readouterr()
+
+        code = _main(["show", t.id, "--checkpoint-dir", str(t.ckpt)])
+
+        out = capfd.readouterr().out
+        assert code == 0
+        state = _state(t)
+        expected = render_report(
+            state["findings"], state["diff"], state["decisions"], state["metrics"]
+        )
+        assert out == expected + "\n"
+        assert _listing(t.ckpt, t.reports) == before
+        t.resume("approve")
+        assert t.md.read_text() == out[:-1]
+
+    def test_D_I4_29_show_escapes_control_characters(self, tmp_path: Path, capfd):
+        from review_graph.cli import run_command
+
+        claim = "SQL\tinjection \x1b[31mred\x9bx\x7f\x00"
+        finding = {
+            "file": "src/auth.py",
+            "line": 14,
+            "severity": "high",
+            "claim": claim,
+            "evidence": 'secret_key = "sk-12345-hardcoded-secret"',
+        }
+
+        def provider(node: str, prompt: str) -> str:
+            return json.dumps({"findings": [finding] if node == "reviewer" else []})
+
+        t = _Thread(tmp_path, "pr34-b2c3d4e5")
+        run_command(
+            diff_path=str(t.diff),
+            thread_id=t.id,
+            checkpoint_dir=str(t.ckpt),
+            reports_dir=str(t.reports),
+            model=provider,
+        )
+        capfd.readouterr()
+
+        assert _main(["show", t.id, "--checkpoint-dir", str(t.ckpt)]) == 0
+
+        out = capfd.readouterr().out
+        for char in ("\x1b", "\x9b", "\x7f", "\x00"):
+            assert char not in out, repr(out)
+        assert "## HIGH: SQL\tinjection \\x1b[31mred\\x9bx\\x7f\\x00\n" in out, repr(out)
+        assert "\n" in out
+
+    def test_D_I4_30_show_of_unknown_or_invalid_thread(self, tmp_path: Path, capfd):
+        ghost = tmp_path / "ghost"
+        assert _main(["show", "nada", "--checkpoint-dir", str(ghost)]) == 1
+        assert "review: unknown thread: nada" in capfd.readouterr().err
+        assert not ghost.exists()
+
+        t = _Thread(tmp_path, "pr34-c3d4e5f6")
+        t.run()
+        db = t.db.read_bytes()
+        capfd.readouterr()
+        assert _main(["show", "outra", "--checkpoint-dir", str(t.ckpt)]) == 1
+        assert "review: unknown thread: outra" in capfd.readouterr().err
+        assert t.db.read_bytes() == db
+
+        assert _main(["show", "../x", "--checkpoint-dir", str(t.ckpt)]) == 1
+        assert "review: invalid thread_id" in capfd.readouterr().err
+
+    def test_D_I4_31_show_of_an_incomplete_thread(self, tmp_path: Path, capfd):
+        from review_graph.cli import open_saver
+        from review_graph.graph import ReviewState, create_review_graph
+        from review_graph.state import Diff
+
+        t = _Thread(tmp_path, "pr34-d4e5f6a7")
+        t.ckpt.mkdir()
+        with open_saver(str(t.db)) as saver:
+            graph = create_review_graph(checkpointer=saver)
+            init = ReviewState(diff=Diff(VULNERABLE_DIFF.read_text()), thread_id=t.id)
+            for _event in graph.stream(init, {"configurable": {"thread_id": t.id}}):
+                break
+        capfd.readouterr()
+
+        assert _main(["show", t.id, "--checkpoint-dir", str(t.ckpt)]) == 0
+        assert capfd.readouterr().out.startswith("# Code Review Report\n")

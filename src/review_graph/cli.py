@@ -468,6 +468,11 @@ def run_command(
     return result
 
 
+def show_command(thread_id: str, checkpoint_dir: str | None) -> str:
+    """The report the approve would write, from the checkpoint, with control chars escaped."""
+    raise NotImplementedError
+
+
 def load_checkpoint(thread_id: str, checkpoint_dir: str) -> dict[str, Any] | None:
     """Load checkpoint state for a thread.
 
@@ -510,6 +515,11 @@ def main(argv: list[str] | None = None) -> int:
     resume_parser.add_argument("--checkpoint-dir", help="Override checkpoint directory")
     resume_parser.add_argument("--reports-dir", help="Override reports directory")
     resume_parser.add_argument("--model", help="Model provider specification")
+
+    # Show command
+    show_parser = subparsers.add_parser("show", help="Show the report the approve would write")
+    show_parser.add_argument("thread", help="Thread ID")
+    show_parser.add_argument("--checkpoint-dir", help="Override checkpoint directory")
 
     # Stats command
     stats_parser = subparsers.add_parser("stats", help="Show per-node latency and attempts")
@@ -583,6 +593,14 @@ def main(argv: list[str] | None = None) -> int:
 
             return 0
 
+        except (ValueError, OSError) as exc:
+            sys.stderr.write(f"review: {exc}\n")
+            return 1
+
+    elif args.command == "show":
+        try:
+            sys.stdout.write(show_command(args.thread, args.checkpoint_dir) + "\n")
+            return 0
         except (ValueError, OSError) as exc:
             sys.stderr.write(f"review: {exc}\n")
             return 1
