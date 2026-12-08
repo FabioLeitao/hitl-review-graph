@@ -77,7 +77,7 @@ uv run review run examples/vulnerable.diff --thread demo1 --model openai://freel
 ## Resultados de avaliação
 
 Medidos:
-- Suite de testes: **128 passed, 1 skipped** (de `uv run pytest -q`)
+- Suite de testes: **143 passed, 1 skipped** (de `uv run pytest`)
 - Critérios de aceitação cobertos pelos testes:
   - **A4-C1** MCP `read_diff_hunk` (4 testes): retorna o hunk solicitado; arquivo/linha desconhecido retorna não-encontrado sem crash; entrada inválida rejeitada; execução offline chega ao `human_gate`
   - **A4-C2** `review stats` (5 testes): uma linha por nó na ordem do grafo; resposta inválida mostra duas tentativas inconclusiva; threads isolados; nenhum segredo no stdout/JSONL; thread desconhecida sai com código 1 e mensagem curta

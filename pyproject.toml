@@ -27,6 +27,12 @@ dependencies = [
     "pydantic>=2",
 ]
 
+[project.urls]
+Homepage = "https://github.com/FabioLeitao/hitl-review-graph"
+Repository = "https://github.com/FabioLeitao/hitl-review-graph"
+Issues = "https://github.com/FabioLeitao/hitl-review-graph/issues"
+Changelog = "https://github.com/FabioLeitao/hitl-review-graph/blob/main/CHANGELOG.md"
+
 [project.scripts]
 review = "review_graph.cli:main"
 
