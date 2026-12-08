@@ -207,7 +207,9 @@ class TestI4Evidence:
 
     def test_A_I4_2_recovery_refuses_a_different_decision(self, ws: Workspace):
         """A-I4-2 (I4.1, #25): in the state of A-I4-1, before removing the directory,
-        resume --reject exits 1 with `was decided as approve`."""
+        resume --reject exits 1 with `was decided as approve` and writes nothing.
+        After the directory is removed, the same approve recovers the evidence
+        without a second human_decision (I4.12, #37)."""
         thread = "pr25-a1b2c3d4"
         res = _approve_with_md_as_dir(ws, thread)
         assert res.returncode == 1, show_res(res)
