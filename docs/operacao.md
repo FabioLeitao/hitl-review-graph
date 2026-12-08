@@ -21,5 +21,4 @@ Dev externo: opencode (correções de código; desenhos de risco baixo e padrão
 ## Versões (ordem do operador, 2026-12-07)
 - Preparação mecânica da versão (CHANGELOG, contagem nos READMEs, metadados do pyproject, `uv build` + `twine check`) vai ao OpenCode.
 - A contagem de testes sai do log do CI do commit base; não se roda a suíte de novo para diff só de docs/metadados.
-- O builder-senior fica com build, twine, tag assinada e Release; o wheel e o sdist da Release saem de checkout limpo do SHA da tag (nada fora do git).
-- Briefs sem passos que não mudam o resultado: o operador odeia desperdício de tokens.
+- O builder-senior fica com build, twine, tag assinada e Release.
