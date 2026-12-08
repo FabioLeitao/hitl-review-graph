@@ -26,3 +26,5 @@ que não está nele.
 - Sem "Workspace" com pastas pré-criadas quando o item é "nada criado" (A-I4-3/4/5): `Workspace(create=False)` em `test_acceptance_i4.py`. O stderr do `uv run` traz um aviso do `tool.uv.dev-dependencies`: use `in`, nunca igualdade no stderr inteiro.
 - Épico com um PR só (I4): um arquivo `test_acceptance_<épico>.py`, um `pending` comum, e o evento `testes-prontos` em cada issue com aceitação.
 - Reforço de aceitação depois de a tarefa estar no `main` (I4.12): entra sem marca; prove cada asserção nova com uma mutação no clone (mudar, rodar, `git checkout --`), já que não há xfail para mostrar que ela falha.
+- Comando de caixa-preta que não recebe a pasta de saída (ex.: `show` sem `--reports-dir`): aponte a variável de ambiente da pasta (`HITL_REPORTS_DIR`) para o workspace do teste, para um `show` que grave ali ser pego. Confira também a listagem da pasta antes e depois (B1 do PR #46: a asserção no destino padrão passava com o mutante).
+- Ao mutar no clone, se o gate do harness barrar a restauração por comando, desfaça a mutação pela operação inversa exata, por script, e confira o diff vazio: a mutação sai do disco sem tocar no commit.

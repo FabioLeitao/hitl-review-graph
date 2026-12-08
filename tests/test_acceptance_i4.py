@@ -65,13 +65,15 @@ def _env() -> dict[str, str]:
     return run_env
 
 
-def _exec(argv: list[str]) -> subprocess.CompletedProcess:
+def _exec(argv: list[str], extra_env: dict[str, str] | None = None) -> subprocess.CompletedProcess:
+    env = _env()
+    env.update(extra_env or {})
     return subprocess.run(
         argv,
         capture_output=True,
         text=True,
         cwd=ROOT,
-        env=_env(),
+        env=env,
         check=False,
         timeout=120,
     )
@@ -81,9 +83,9 @@ def cli(args: list[str]) -> subprocess.CompletedProcess:
     return _exec(["uv", "run", "python", "src/review_graph/cli.py", *args])
 
 
-def review(args: list[str]) -> subprocess.CompletedProcess:
+def review(args: list[str], extra_env: dict[str, str] | None = None) -> subprocess.CompletedProcess:
     """The installed `review` entry point, as the README and the PA call it."""
-    return _exec(["uv", "run", "review", *args])
+    return _exec(["uv", "run", "review", *args], extra_env)
 
 
 def prep(result: subprocess.CompletedProcess, what: str) -> None:
@@ -144,7 +146,13 @@ class Workspace:
         return cli(["stats", thread, *self.dirs()])
 
     def show(self, thread: str):
-        return review(["show", thread, "--checkpoint-dir", str(self.ckpt)])
+        """`show` takes no --reports-dir. Its reports dir is set by the environment, pointed
+        at this workspace, so a show that wrote a file would write it here, where the
+        tests look (B1, review of PR #46)."""
+        return review(
+            ["show", thread, "--checkpoint-dir", str(self.ckpt)],
+            extra_env={"HITL_REPORTS_DIR": str(self.reports)},
+        )
 
     def quickstart(self, line: str):
         """Run one README quickstart line, adding only this workspace's dirs."""
@@ -211,6 +219,14 @@ class TestI4Evidence:
         assert ws.decisions(thread) == [], ws.jsonl(thread).read_text()
         assert ws.jsonl(thread).read_bytes() == jsonl_before, "the refusal changed the .jsonl"
         assert ws.md(thread).is_dir(), "the refusal replaced the .md directory"
+        # The refusal leaves the recovery open: with the directory gone, the same approve
+        # records the evidence and still leaves exactly one human_decision (I4.12, #37).
+        ws.md(thread).rmdir()
+        res = ws.resume(thread, "--approve", fake(QUICKSTART_FIXTURE))
+        assert res.returncode == 0, show_res(res)
+        assert "evidence recovered" in res.stderr, show_res(res)
+        assert ws.md(thread).is_file(), list(ws.reports.iterdir())
+        assert len(ws.decisions(thread)) == 1, ws.jsonl(thread).read_text()
 
 
 class TestI4DiffReading:
@@ -363,12 +379,15 @@ class TestI4Report:
         without the final newline. show writes neither the .jsonl nor the .md."""
         prep(ws.quickstart(QS_RUN), "quickstart run")
         jsonl_before = ws.jsonl("demo1").read_bytes()
+        listing_before = sorted(ws.reports.iterdir())
         shown = ws.show("demo1")
         assert shown.returncode == 0, show_res(shown)
         assert len(report_findings(shown.stdout)) == 3, show_res(shown)
-        # show only reads (design section 8; I4.12, #37).
+        # show only reads (design section 8; I4.12, #37). Its reports dir is this workspace's
+        # (see Workspace.show), so a write by show lands where these asserts look.
         assert ws.jsonl("demo1").read_bytes() == jsonl_before, "show changed the .jsonl"
         assert not ws.md("demo1").exists(), "show wrote the .md"
+        assert sorted(ws.reports.iterdir()) == listing_before, "show wrote into the reports dir"
         prep(ws.quickstart(QS_RESUME), "quickstart resume")
         assert shown.stdout.endswith("\n"), repr(shown.stdout[-20:])
         assert ws.md("demo1").read_text() == shown.stdout[:-1]
@@ -410,5 +429,8 @@ class TestI4Docs:
         assert QS_RUN in lines, f"{name}: quickstart line {QS_RUN!r} missing"
         assert QS_SHOW in lines, f"{name}: quickstart line {QS_SHOW!r} missing"
         assert QS_RESUME in lines, f"{name}: quickstart line {QS_RESUME!r} missing"
+        # Each line appears once, so the order below is not decided by a first occurrence.
+        for x in (QS_RUN, QS_SHOW, QS_RESUME):
+            assert lines.count(x) == 1, (name, x, lines.count(x))
         i_run, i_show, i_resume = (lines.index(x) for x in (QS_RUN, QS_SHOW, QS_RESUME))
         assert i_run < i_show < i_resume, (name, i_run, i_show, i_resume)
