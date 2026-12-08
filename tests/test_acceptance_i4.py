@@ -317,7 +317,6 @@ class TestI4Telemetry:
         assert len(calls) == 1, calls
         assert "file" in calls[0] and calls[0]["file"] is None, calls[0]
 
-    @pending
     def test_A_I4_9_stats_ignores_invalid_lines(self, ws: Workspace):
         """A-I4-9 (I4.8, #32): after a quickstart, appending `[1]` and `{cortado` to the
         .jsonl, stats exits 0 with the three node rows and stderr has

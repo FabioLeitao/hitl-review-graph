@@ -98,8 +98,27 @@ def read_diff(path: str) -> str:
 
 
 def read_events(path: Path) -> tuple[list[dict], int]:
-    """The valid JSON objects of a ``.jsonl``, in order, and how many lines were ignored."""
-    raise NotImplementedError
+    """The valid JSON objects of a ``.jsonl``, in order, and how many lines were ignored.
+
+    A line is ignored when it is not JSON or not an object; blank lines do not count.
+    An ``OSError`` opening the file propagates: an unreadable file is never "empty".
+    """
+    events: list[dict] = []
+    ignored = 0
+    with path.open("r", encoding="utf-8", errors="replace") as f:
+        for line in f:
+            if not line.strip():
+                continue
+            try:
+                value = json.loads(line)
+            except json.JSONDecodeError:
+                ignored += 1
+                continue
+            if isinstance(value, dict):
+                events.append(value)
+            else:
+                ignored += 1
+    return events, ignored
 
 
 TELEMETRY_SCHEMA = 1
@@ -446,15 +465,13 @@ def main(argv: list[str] | None = None) -> int:
                 sys.stderr.write(f"review: no stats for thread {args.thread}\n")
                 return 1
 
-            events = []
-            with telemetry_file.open("r", encoding="utf-8") as f:
-                for line in f:
-                    line = line.strip()
-                    if line:
-                        event = json.loads(line)
-                        # Lines without "event" predate schema 1 and are node events.
-                        if event.get("event", "node") == "node":
-                            events.append(event)
+            all_events, ignored = read_events(telemetry_file)
+            # Lines without "event" predate schema 1 and are node events.
+            events = [e for e in all_events if e.get("event", "node") == "node"]
+            if ignored:
+                sys.stderr.write(
+                    f"review: ignored {ignored} invalid line(s) in {telemetry_file.name}\n"
+                )
 
             if not events:
                 sys.stderr.write(f"review: no stats for thread {args.thread}\n")
@@ -473,7 +490,7 @@ def main(argv: list[str] | None = None) -> int:
 
             return 0
 
-        except (json.JSONDecodeError, OSError) as exc:
+        except OSError as exc:
             sys.stderr.write(f"review: {exc}\n")
             return 1
 
