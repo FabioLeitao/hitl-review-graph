@@ -1,0 +1,7 @@
+{
+  "responses": {
+    "reviewer": {"findings": [{"file": "src/example.py", "line": 2, "severity": "high", "claim": "Whitespace-only evidence should be dropped", "evidence": "  "}], "decision": "continue"},
+    "security": {"findings": [], "decision": "continue"},
+    "adversarial": {"findings": [], "decision": "human_gate"}
+  }
+}
