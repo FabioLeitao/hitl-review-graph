@@ -32,8 +32,8 @@ BIDI_FIXTURE = FIXTURES_DIR / "fake_model_bidi.json"
 
 # The reviewer claim of fake_model_bidi.json: RLO, PDF and LINE SEPARATOR (escapes only,
 # never the raw characters in this file).
-BIDI_CLAIM = "safe ‮evil‬ x y"
-BIDI_CHARS = ("‮", "‬", " ")
+BIDI_CLAIM = "safe \u202eevil\u202c x\u2028y"
+BIDI_CHARS = ("\u202e", "\u202c", "\u2028")
 BIDI_ESCAPED = ("\\u202e", "\\u202c", "\\u2028")
 
 FENCE = re.compile(r"^`{3,}$")
@@ -122,12 +122,13 @@ class Workspace:
     def db(self) -> Path:
         return self.ckpt / "checkpoints.db"
 
-    def dirs(self) -> list[str]:
-        return ["--checkpoint-dir", str(self.ckpt), "--reports-dir", str(self.reports)]
+    def dirs(self, reports: Path | None = None) -> list[str]:
+        return ["--checkpoint-dir", str(self.ckpt), "--reports-dir", str(reports or self.reports)]
 
-    def run(self, thread: str, model: str | None, umask: int = -1):
+    def run(self, thread: str, model: str | None, umask: int = -1, reports: Path | None = None):
         extra = ["--model", model] if model else []
-        return cli(["run", str(VULNERABLE_DIFF), "--thread", thread, *self.dirs(), *extra], umask)
+        args = ["run", str(VULNERABLE_DIFF), "--thread", thread, *self.dirs(reports), *extra]
+        return cli(args, umask)
 
     def resume(self, thread: str, model: str | None, umask: int = -1):
         extra = ["--model", model] if model else []
@@ -212,8 +213,9 @@ def test_A_I5_3_readonly_checkpoint_is_repeatable(ws: Workspace):
         for path in ws.ckpt.glob("checkpoints.db*"):
             path.chmod(0o644)
     assert res.returncode == 1, show_res(res)
-    assert "cannot use checkpoint" in res.stderr, show_res(res)
+    assert f"review: cannot use checkpoint {ws.db}" in res.stderr, show_res(res)
     assert "Traceback" not in res.stderr, show_res(res)
+    assert not ws.md(thread).exists(), sorted(tree(ws.reports))
     assert not any(e.get("event") == "human_decision" for e in parse_jsonl(ws.jsonl(thread)))
 
     res = ws.resume(thread, fake(QUICKSTART_FIXTURE))
@@ -228,12 +230,13 @@ def test_A_I5_4_checkpoint_dir_is_a_file_creates_nothing(tmp_path: Path):
     reports dir still does not exist (nothing is created)."""
     ws = Workspace(tmp_path / "ws", create=False)
     ws.ckpt.write_text("not a directory\n", encoding="utf-8")
+    nested = ws.base / "a" / "b" / "reports"
     before = tree(ws.base)
-    res = ws.run("pr42-d4e5f6a7", fake(QUICKSTART_FIXTURE))
+    res = ws.run("pr42-d4e5f6a7", fake(QUICKSTART_FIXTURE), reports=nested)
     assert res.returncode == 1, show_res(res)
-    assert "cannot write to checkpoint dir" in res.stderr, show_res(res)
+    assert f"review: cannot write to checkpoint dir: {ws.ckpt}" in res.stderr, show_res(res)
     assert "Traceback" not in res.stderr, show_res(res)
-    assert not ws.reports.exists(), sorted(tree(ws.base))
+    assert not nested.exists(), sorted(tree(ws.base))
     assert tree(ws.base) == before, sorted(tree(ws.base))
 
 

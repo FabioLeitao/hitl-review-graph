@@ -25,6 +25,6 @@ que não está nele.
 - Ausência de texto sensível no `.jsonl`: procurar literais sem aspas (`SECRET`), porque aspas viram `\"` no JSON e a busca nunca casaria.
 - Sem "Workspace" com pastas pré-criadas quando o item é "nada criado" (A-I4-3/4/5): `Workspace(create=False)` em `test_acceptance_i4.py`. O stderr do `uv run` traz um aviso do `tool.uv.dev-dependencies`: use `in`, nunca igualdade no stderr inteiro.
 - Épico com um PR só (I4): um arquivo `test_acceptance_<épico>.py`, um `pending` comum, e o evento `testes-prontos` em cada issue com aceitação.
-- Umask num teste de aceitação: `subprocess.run(..., umask=0o022)` só no filho; nunca `os.umask` no pytest. O umask da máquina do operador é `007`, então não presuma `022`.
+- Umask num teste de aceitação: `subprocess.run(..., umask=0o022)` só no filho; nunca `os.umask` no pytest. O umask varia entre as máquinas (o CI usa `022`); fixe-o no filho, nunca presuma.
 - Desenho com escape `\uNNNN` pode chegar com o caractere cru no texto (I5, A-I5-5/D-I5-18: "tem X e não tem X"). Leia com `ascii()` e resolva pelo formato do contrato; aponte ao arquiteto. Nos testes e fixtures, só escapes, nunca o byte cru. U+2028 quebra `splitlines()`: use `split("\n")`.
 - Pasta do checkpoint só de leitura no teste: restaure `checkpoints.db*` por glob num `finally` (o WAL cria `-wal`/`-shm` com o modo do banco).
