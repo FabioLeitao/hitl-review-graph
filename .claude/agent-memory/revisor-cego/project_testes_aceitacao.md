@@ -8,6 +8,8 @@ metadata:
 - Arquivos `tests/test_acceptance_issue4*.py` já tiveram imports da aplicação (`review_graph.*`), o que quebra a caixa-preta. Sempre rode `git grep -n "from review_graph" <sha> -- 'tests/test_acceptance*'`.
 - IDs `A4-*` vivem em `docs/desenho/4.md` (revisões R1-R3) e `4-c.md`. Cruze os IDs do desenho com os `def test_A4_*` e com os docstrings `"""A4-` também, porque os testes do dev (`tests/test_graph.py`) citam IDs de aceitação.
 - Quando um PR remove um teste "porque o teste X cobre", leia o X: neste projeto a cobertura alegada já foi parcial (exceção numa só tentativa, sem assert do campo `error`).
+- `xfail(strict=True, raises=AssertionError)` com helper `ok()` (que também dá `AssertionError`) na preparação: falha de setup vira xfail silencioso. O log `-q` do CI só mostra o `x` (ache a posição pela ordem de coleta); prove o motivo reproduzindo de fora contra a CLI do `main`.
+- Desenhos "confirmar e documentar" (ex.: I3) especificam o que já existe: o QA entra testes sem marca. Confira se o único pendente tem item `D-*` e critério na issue, senão a marca fica esquecida.
 
-**Why:** padrões vistos na revisão cega do PR #12 (2026-12-07).
+**Why:** padrões vistos na revisões cegas dos PRs #12 e #20 (2026-12-07/08).
 **How to apply:** em todo PR de testes do QA ou PR que mexa em testes de aceitação.

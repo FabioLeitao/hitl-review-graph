@@ -5,9 +5,9 @@ outputs (`<reports-dir>/<thread>.md`, `<reports-dir>/<thread>.jsonl`, the
 existence of the checkpoint and reports dirs and the two READMEs) are used.
 No network: the provider is always `fake://`.
 
-Every item of the design's acceptance list is [novo], so every test here is
-`pending` = xfail(strict=True, raises=AssertionError): the dev removes the mark
-in the I4 PR, item by item. Preparation steps that already work on `main` fail
+Every item of the design's acceptance list was [novo] and entered as `pending`
+= xfail(strict=True, raises=AssertionError); the I4 PR removed the marks, and
+I4.12 (#37) reinforced A-I4-2, 7, 11 and 13. Preparation steps that already work on `main` fail
 with `pytest.fail` (via `prep`), never with AssertionError, so a broken setup is
 a hard failure and not an "expected failure" (docs/arquitetura.md, ADR-008).
 """
@@ -65,13 +65,15 @@ def _env() -> dict[str, str]:
     return run_env
 
 
-def _exec(argv: list[str]) -> subprocess.CompletedProcess:
+def _exec(argv: list[str], extra_env: dict[str, str] | None = None) -> subprocess.CompletedProcess:
+    env = _env()
+    env.update(extra_env or {})
     return subprocess.run(
         argv,
         capture_output=True,
         text=True,
         cwd=ROOT,
-        env=_env(),
+        env=env,
         check=False,
         timeout=120,
     )
@@ -81,9 +83,9 @@ def cli(args: list[str]) -> subprocess.CompletedProcess:
     return _exec(["uv", "run", "python", "src/review_graph/cli.py", *args])
 
 
-def review(args: list[str]) -> subprocess.CompletedProcess:
+def review(args: list[str], extra_env: dict[str, str] | None = None) -> subprocess.CompletedProcess:
     """The installed `review` entry point, as the README and the PA call it."""
-    return _exec(["uv", "run", "review", *args])
+    return _exec(["uv", "run", "review", *args], extra_env)
 
 
 def prep(result: subprocess.CompletedProcess, what: str) -> None:
@@ -144,7 +146,13 @@ class Workspace:
         return cli(["stats", thread, *self.dirs()])
 
     def show(self, thread: str):
-        return review(["show", thread, "--checkpoint-dir", str(self.ckpt)])
+        """`show` takes no --reports-dir. Its reports dir is set by the environment, pointed
+        at this workspace, so a show that wrote a file would write it here, where the
+        tests look (B1, review of PR #46)."""
+        return review(
+            ["show", thread, "--checkpoint-dir", str(self.ckpt)],
+            extra_env={"HITL_REPORTS_DIR": str(self.reports)},
+        )
 
     def quickstart(self, line: str):
         """Run one README quickstart line, adding only this workspace's dirs."""
@@ -199,13 +207,28 @@ class TestI4Evidence:
 
     def test_A_I4_2_recovery_refuses_a_different_decision(self, ws: Workspace):
         """A-I4-2 (I4.1, #25): in the state of A-I4-1, before removing the directory,
-        resume --reject exits 1 with `was decided as approve`."""
+        resume --reject exits 1 with `was decided as approve` and writes nothing.
+        After the directory is removed, the same approve recovers the evidence
+        without a second human_decision (I4.12, #37)."""
         thread = "pr25-a1b2c3d4"
         res = _approve_with_md_as_dir(ws, thread)
         assert res.returncode == 1, show_res(res)
+        jsonl_before = ws.jsonl(thread).read_bytes()
         res = ws.resume(thread, "--reject", fake(QUICKSTART_FIXTURE))
         assert res.returncode == 1, show_res(res)
         assert "was decided as approve" in res.stderr, show_res(res)
+        # The refusal writes nothing: no human_decision, no .md (I4.12, #37).
+        assert ws.decisions(thread) == [], ws.jsonl(thread).read_text()
+        assert ws.jsonl(thread).read_bytes() == jsonl_before, "the refusal changed the .jsonl"
+        assert ws.md(thread).is_dir(), "the refusal replaced the .md directory"
+        # The refusal leaves the recovery open: with the directory gone, the same approve
+        # records the evidence and still leaves exactly one human_decision (I4.12, #37).
+        ws.md(thread).rmdir()
+        res = ws.resume(thread, "--approve", fake(QUICKSTART_FIXTURE))
+        assert res.returncode == 0, show_res(res)
+        assert "evidence recovered" in res.stderr, show_res(res)
+        assert ws.md(thread).is_file(), list(ws.reports.iterdir())
+        assert len(ws.decisions(thread)) == 1, ws.jsonl(thread).read_text()
 
 
 class TestI4DiffReading:
@@ -285,10 +308,13 @@ class TestI4ThreadIdentity:
         second = Workspace(tmp_path / "second")
         prep(second.run(thread, fake(QUICKSTART_FIXTURE)), "run in B/R2")
         shutil.copyfile(first.jsonl(thread), second.jsonl(thread))
+        jsonl_before = second.jsonl(thread).read_bytes()
         res = second.resume(thread, "--approve", fake(QUICKSTART_FIXTURE))
         assert res.returncode == 1, show_res(res)
         assert "is not waiting at human_gate" in res.stderr, show_res(res)
         assert not second.md(thread).exists(), list(second.reports.iterdir())
+        # Exit 1 writes nothing: the R2 .jsonl keeps its bytes (I4.12, #37).
+        assert second.jsonl(thread).read_bytes() == jsonl_before, "resume changed the R2 .jsonl"
 
 
 class TestI4Telemetry:
@@ -352,16 +378,26 @@ class TestI4Report:
     def test_A_I4_11_show_prints_the_report_approve_writes(self, ws: Workspace):
         """A-I4-11 (I4.10, #34): after the quickstart run, show exits 0 with three
         `File:` lines; resume --approve then writes a .md equal to show's stdout
-        without the final newline. show of an unknown thread exits 1 with
-        `unknown thread` and does not create the checkpoint dir."""
+        without the final newline. show writes neither the .jsonl nor the .md."""
         prep(ws.quickstart(QS_RUN), "quickstart run")
+        jsonl_before = ws.jsonl("demo1").read_bytes()
+        listing_before = sorted(ws.reports.iterdir())
         shown = ws.show("demo1")
         assert shown.returncode == 0, show_res(shown)
         assert len(report_findings(shown.stdout)) == 3, show_res(shown)
+        # show only reads (design section 8; I4.12, #37). Its reports dir is this workspace's
+        # (see Workspace.show), so a write by show lands where these asserts look.
+        assert ws.jsonl("demo1").read_bytes() == jsonl_before, "show changed the .jsonl"
+        assert not ws.md("demo1").exists(), "show wrote the .md"
+        assert sorted(ws.reports.iterdir()) == listing_before, "show wrote into the reports dir"
         prep(ws.quickstart(QS_RESUME), "quickstart resume")
         assert shown.stdout.endswith("\n"), repr(shown.stdout[-20:])
         assert ws.md("demo1").read_text() == shown.stdout[:-1]
-        ghost = Workspace(ws.base / "ghost", create=False)
+
+    def test_A_I4_11_show_unknown_thread(self, tmp_path: Path):
+        """A-I4-11 (I4.10, #34), own leg (I4.12, #37): show of an unknown thread exits 1
+        with `unknown thread` and does not create the checkpoint dir."""
+        ghost = Workspace(tmp_path / "ghost", create=False)
         res = ghost.show("demo1")
         assert res.returncode == 1, show_res(res)
         assert "unknown thread" in res.stderr, show_res(res)
@@ -379,13 +415,24 @@ class TestI4Report:
 
 
 class TestI4Docs:
-    def test_A_I4_13_readmes_document_i4(self):
-        """A-I4-13 (docs, #34 and item 9): both READMEs carry `review show <id>`, the new
-        error messages and `file_len`, and the quickstart line `uv run review show demo1`."""
-        for name in ("README.md", "README.pt_BR.md"):
-            text = (ROOT / name).read_text()
-            missing = [lit for lit in README_LITERALS if lit not in text]
-            assert not missing, f"{name}: missing {missing}"
-            assert any(line.strip() == QS_SHOW for line in text.splitlines()), (
-                f"{name}: quickstart line {QS_SHOW!r} missing"
-            )
+    @pytest.mark.parametrize("name", ["README.md", "README.pt_BR.md"])
+    def test_A_I4_13_readme_documents_i4(self, name: str):
+        """A-I4-13 (docs, #34 and item 9), one leg per README (I4.12, #37): the README
+        carries `review show <id>`, the new error messages and `file_len`."""
+        text = (ROOT / name).read_text()
+        missing = [lit for lit in README_LITERALS if lit not in text]
+        assert not missing, f"{name}: missing {missing}"
+
+    @pytest.mark.parametrize("name", ["README.md", "README.pt_BR.md"])
+    def test_A_I4_13_quickstart_show_between_run_and_resume(self, name: str):
+        """A-I4-13 (docs, design section 9), own leg (I4.12, #37): the quickstart line
+        `uv run review show demo1` comes after the run line and before the resume line."""
+        lines = [line.strip() for line in (ROOT / name).read_text().splitlines()]
+        assert QS_RUN in lines, f"{name}: quickstart line {QS_RUN!r} missing"
+        assert QS_SHOW in lines, f"{name}: quickstart line {QS_SHOW!r} missing"
+        assert QS_RESUME in lines, f"{name}: quickstart line {QS_RESUME!r} missing"
+        # Each line appears once, so the order below is not decided by a first occurrence.
+        for x in (QS_RUN, QS_SHOW, QS_RESUME):
+            assert lines.count(x) == 1, (name, x, lines.count(x))
+        i_run, i_show, i_resume = (lines.index(x) for x in (QS_RUN, QS_SHOW, QS_RESUME))
+        assert i_run < i_show < i_resume, (name, i_run, i_show, i_resume)
