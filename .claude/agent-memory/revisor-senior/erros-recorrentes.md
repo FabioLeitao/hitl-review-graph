@@ -16,6 +16,8 @@ metadata:
 - Uma função de "redação" que não redige nada, somada a um campo lido com `getattr(obj, "attr", None)` de um atributo que não existe, faz o teste de "sem segredo" passar sem testar nada. Confira se o campo gravado tem valor de verdade.
 - Escrita atômica por `NamedTemporaryFile`/`mkstemp` + `os.replace` cria o arquivo final com modo `0600`, e não pelo umask. Confira se algum consumidor lê o arquivo com outro usuário.
 - Um JSONL aberto em modo append duplica linhas quando a mesma thread roda de novo. Confira a ordem e a unicidade no `stats`.
+- Guarda que olha só o checkpoint (`checkpoints.db`) enquanto a evidência mora no `--reports-dir`: apagar uma pasta e não a outra reabre a thread e mistura eventos/`.md` antigos. Confira também os README que mandam "apagar o checkpoint".
+- Decisão irreversível gravada (checkpoint) antes da evidência (`.md`, evento): um `OSError` na escrita deixa a decisão sem evidência e sem como repetir. A CLI só captura `ValueError`.
 
 ## Testes
 - Um teste de aceitação alterado num commit `feat:` (troca de fixture, asserção nova sobre um campo inventado pela implementação) aparece na pré-checagem. Separe esses casos dos commits que só tiram `xfail`, que são legítimos.
@@ -49,3 +51,5 @@ metadata:
 ## Documentação
 - Um guarda novo no código (por exemplo, recusar `http://`) quebra o exemplo do README que ninguém atualizou. Confira os exemplos contra as validações novas.
 - Um PR com `Closes #<n>` e um README desatualizado deixa aberto o critério "README com diagrama, como rodar, resultados e limitações" da issue.
+- Um commit de docs com o resultado de uma rodada real acrescenta a seção nova, mas deixa no mesmo README as frases antigas de "não exercitado", e o resumo dos números diverge da fonte citada. Faça `grep` pelas frases que o desenho manda tirar e confira cada número contra o comentário-fonte.
+- Um commit "só de docs" de um épico leva junto uma mudança no `docs/operacao.md` (modo, `Dev externo:`). Sem a ordem do operador registrada (#5 ou a issue da tarefa), é bloqueante: a mudança sai do PR e vai ao `main` pelo PM.
