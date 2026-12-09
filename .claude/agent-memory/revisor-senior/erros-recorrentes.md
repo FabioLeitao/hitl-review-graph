@@ -14,7 +14,10 @@ metadata:
 
 ## Telemetria e segredos
 - Uma função de "redação" que não redige nada, somada a um campo lido com `getattr(obj, "attr", None)` de um atributo que não existe, faz o teste de "sem segredo" passar sem testar nada. Confira se o campo gravado tem valor de verdade.
+- Escrita atômica por `NamedTemporaryFile`/`mkstemp` + `os.replace` cria o arquivo final com modo `0600`, e não pelo umask. Confira se algum consumidor lê o arquivo com outro usuário.
 - Um JSONL aberto em modo append duplica linhas quando a mesma thread roda de novo. Confira a ordem e a unicidade no `stats`.
+- Guarda que olha só o checkpoint (`checkpoints.db`) enquanto a evidência mora no `--reports-dir`: apagar uma pasta e não a outra reabre a thread e mistura eventos/`.md` antigos. Confira também os README que mandam "apagar o checkpoint".
+- Decisão irreversível gravada (checkpoint) antes da evidência (`.md`, evento): um `OSError` na escrita deixa a decisão sem evidência e sem como repetir. A CLI só captura `ValueError`.
 
 ## Testes
 - Um teste de aceitação alterado num commit `feat:` (troca de fixture, asserção nova sobre um campo inventado pela implementação) aparece na pré-checagem. Separe esses casos dos commits que só tiram `xfail`, que são legítimos.
@@ -29,6 +32,9 @@ metadata:
 - Helper que filtra as linhas pelo conjunto esperado (`if col0 in NODES`) antes de uma asserção de "só N linhas" a torna infalsificável: a linha extra some no filtro. Compare todas as linhas depois do cabeçalho.
 - Recusa por estado (thread parada x já decidida): a aceitação costuma testar só o estado mais fácil de montar. Peça uma perna por estado que o contrato ou a ADR cita.
 - Aceitação escrita depois da implementação nasce verde e sem `xfail`: confira que discrimina com um controle (mesma fixture com a evidência válida deve dar `kept=1`).
+- No PR de testes do QA, o `xfail` estrito para na primeira asserção que falha. As seguintes nunca rodam no CI: a segunda metade de um teste de "falha repetível" e os acréscimos do QA ao texto do desenho. Reproduza-as com a CLI do `main`, numa pasta `mktemp`.
+- Caractere bidi ou invisível cru no código do teste (U+202E, U+2028), com um comentário que diz "só escapes". Para achar: `ruff check --select PLE2502` e `grep -nP '[\x{202a}-\x{202e}\x{2028}\x{2066}-\x{2069}]'`. A ferramenta Write converte `\uNNNN` no caractere cru: passe o mesmo grep no corpo da revisão antes de publicar.
+- A regex de máquina do `prechecagem.py` só pega caminhos. Leia o diff da memória dos agentes atrás de valores de uma máquina (o umask `007` do operador, um hostname): é o bloqueante "volta ao autor".
 - Tirar uma asserção para "resolver" um bloqueante pode deixar um critério da issue sem teste (o critério 5 da #4, "has test"). Confira com `git grep` se o critério ainda tem teste. Vale também para teste **removido** "porque já está coberto por X": leia o corpo de X. No #12, X só levantava a exceção na 1ª tentativa, e nenhum teste conferia mais o `NodeOutcome.error`.
 
 ## MCP
@@ -45,3 +51,5 @@ metadata:
 ## Documentação
 - Um guarda novo no código (por exemplo, recusar `http://`) quebra o exemplo do README que ninguém atualizou. Confira os exemplos contra as validações novas.
 - Um PR com `Closes #<n>` e um README desatualizado deixa aberto o critério "README com diagrama, como rodar, resultados e limitações" da issue.
+- Um commit de docs com o resultado de uma rodada real acrescenta a seção nova, mas deixa no mesmo README as frases antigas de "não exercitado", e o resumo dos números diverge da fonte citada. Faça `grep` pelas frases que o desenho manda tirar e confira cada número contra o comentário-fonte.
+- Um commit "só de docs" de um épico leva junto uma mudança no `docs/operacao.md` (modo, `Dev externo:`). Sem a ordem do operador registrada (#5 ou a issue da tarefa), é bloqueante: a mudança sai do PR e vai ao `main` pelo PM.
