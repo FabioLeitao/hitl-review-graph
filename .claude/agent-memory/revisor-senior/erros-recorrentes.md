@@ -26,6 +26,8 @@ metadata:
 - Corrigir isso montando um ambiente mínimo (`{"PATH":..., "HOME":...}`) é pior: some o `UV_PYTHON`/`VIRTUAL_ENV` e o `uv run` do subprocesso **apaga e recria o `.venv`** com o Python do `.python-version` no meio da suíte. O certo é `os.environ.copy()` + `pop` só da chave em teste. O CI verde não mostra isso (saída do subprocesso capturada): confira pelo código ou num projeto descartável, nunca no `.venv` do clone.
 - Teste de erro HTTP que só confere `inconclusive attempts=2` passa igual com a porta fechada. Peça o contador de requisições no servidor local (2 por nó).
 - "Nada foi criado" conferido com `rglob` filtrado por `is_file()` deixa passar um diretório vazio (`checkpoints/`). Peça `list(tmp_path.rglob("*")) == [entrada]`.
+- Helper que filtra as linhas pelo conjunto esperado (`if col0 in NODES`) antes de uma asserção de "só N linhas" a torna infalsificável: a linha extra some no filtro. Compare todas as linhas depois do cabeçalho.
+- Recusa por estado (thread parada x já decidida): a aceitação costuma testar só o estado mais fácil de montar. Peça uma perna por estado que o contrato ou a ADR cita.
 - Aceitação escrita depois da implementação nasce verde e sem `xfail`: confira que discrimina com um controle (mesma fixture com a evidência válida deve dar `kept=1`).
 - Tirar uma asserção para "resolver" um bloqueante pode deixar um critério da issue sem teste (o critério 5 da #4, "has test"). Confira com `git grep` se o critério ainda tem teste. Vale também para teste **removido** "porque já está coberto por X": leia o corpo de X. No #12, X só levantava a exceção na 1ª tentativa, e nenhum teste conferia mais o `NodeOutcome.error`.
 
