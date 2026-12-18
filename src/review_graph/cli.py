@@ -6,9 +6,9 @@ import argparse
 import json
 import os
 import re
+import secrets
 import sqlite3
 import sys
-import tempfile
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
@@ -294,24 +294,19 @@ def ensure_writable_reports_dir(reports_path: Path) -> None:
 def write_report_file(reports_path: Path, thread_id: str, report: str) -> None:
     """Write ``<thread>.md`` through a temporary file in the same dir and ``os.replace``.
 
-    The temporary is removed if the write or the replace fails, so no partial ``.md``
-    and no ``.<thread>.md.*.tmp`` is left behind.
+    The temporary is created with ``0o666`` so the ``.md`` gets the process umask, like
+    the ``.jsonl`` (ADR-017), without touching the umask. It is removed if the write or
+    the replace fails, so no partial ``.md`` and no ``.<thread>.md.*.tmp`` is left behind.
     """
-    tmp = tempfile.NamedTemporaryFile(
-        "w",
-        encoding="utf-8",
-        dir=reports_path,
-        prefix=f".{thread_id}.md.",
-        suffix=".tmp",
-        delete=False,
-    )
+    tmp = reports_path / f".{thread_id}.md.{secrets.token_hex(8)}.tmp"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666)
     try:
-        with tmp:
-            tmp.write(report)
-        os.replace(tmp.name, reports_path / f"{thread_id}.md")
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(report)
+        os.replace(tmp, reports_path / f"{thread_id}.md")
     finally:
-        if os.path.lexists(tmp.name):
-            os.unlink(tmp.name)
+        if os.path.lexists(tmp):
+            os.unlink(tmp)
 
 
 def write_evidence(

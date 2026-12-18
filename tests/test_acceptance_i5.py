@@ -155,7 +155,6 @@ def ws(tmp_path: Path) -> Workspace:
 # ------------------------------------------------------------------ I5.1 (#40)
 
 
-@pending
 def test_A_I5_1_md_mode_follows_umask(ws: Workspace):
     """A-I5-1 (I5.1, #40): with umask 022 in the subprocess, run and resume --approve of
     the quickstart leave the .md with mode 644, the same as the .jsonl."""
