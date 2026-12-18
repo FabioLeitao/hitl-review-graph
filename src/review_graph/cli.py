@@ -221,13 +221,20 @@ def open_saver(db: str) -> Iterator[SqliteSaver]:
     """Open the checkpoint saver with the explicit msgpack allowlist (ADR-011).
 
     The single opening point of the checkpoint; the connection is closed on failure too.
+    Every ``sqlite3.Error``, from the connect or from the body of the ``with``, becomes
+    ``ValueError("cannot use checkpoint <db>: ...")`` (ADR-018); other exceptions pass.
     Every new type stored in the graph state must enter ``ALLOWED_MSGPACK_MODULES``.
     """
-    conn = sqlite3.connect(db, check_same_thread=False)
+    try:
+        conn = sqlite3.connect(db, check_same_thread=False)
+    except sqlite3.Error as exc:
+        raise ValueError(f"cannot use checkpoint {db}: {exc}") from None
     try:
         yield SqliteSaver(
             conn, serde=JsonPlusSerializer(allowed_msgpack_modules=ALLOWED_MSGPACK_MODULES)
         )
+    except sqlite3.Error as exc:
+        raise ValueError(f"cannot use checkpoint {db}: {exc}") from None
     finally:
         conn.close()
 
@@ -282,8 +289,15 @@ def thread_status(thread_id: str, checkpoint_dir: str | None) -> ThreadStatus:
 
 
 def dir_usable(path: Path) -> bool:
-    """Whether ``path`` can be used as a dir, without creating anything (ADR-018)."""
-    raise NotImplementedError
+    """Whether ``path`` can be used as a dir, without creating anything (ADR-018).
+
+    An existing path must be a dir with write and search permission; a missing one needs
+    its nearest existing ancestor to be such a dir.
+    """
+    for candidate in (path, *path.parents):
+        if candidate.exists():
+            return candidate.is_dir() and os.access(candidate, os.W_OK | os.X_OK)
+    return False
 
 
 def ensure_writable_reports_dir(reports_path: Path) -> None:
@@ -410,6 +424,13 @@ def run_command(
         if not diff_path:
             raise ValueError("diff_path is required for initial run")
         diff_content = read_diff(diff_path)
+
+    # Both dirs are checked before either is created (I5.3, ADR-018).
+    if not dir_usable(reports_path):
+        raise ValueError(f"cannot write to reports dir: {reports_path}")
+    checkpoint_path_dir = checkpoint_db_path(checkpoint_dir).parent
+    if not dir_usable(checkpoint_path_dir):
+        raise ValueError(f"cannot write to checkpoint dir: {checkpoint_path_dir}")
 
     ensure_writable_reports_dir(reports_path)
 

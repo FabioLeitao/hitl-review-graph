@@ -172,7 +172,6 @@ def test_A_I5_1_md_mode_follows_umask(ws: Workspace):
 # ------------------------------------------------------------------ I5.3 (#42)
 
 
-@pending
 @pytest.mark.parametrize("command", ["show", "run", "resume"])
 def test_A_I5_2_corrupt_checkpoint_has_no_traceback(ws: Workspace, command: str):
     """A-I5-2 (I5.3, #42): with a checkpoints.db that is not SQLite, show, run and
@@ -193,7 +192,6 @@ def test_A_I5_2_corrupt_checkpoint_has_no_traceback(ws: Workspace, command: str)
         assert tree(ws.reports) == set(), sorted(tree(ws.reports))
 
 
-@pending
 @not_root
 def test_A_I5_3_readonly_checkpoint_is_repeatable(ws: Workspace):
     """A-I5-3 (I5.3, #42): with a thread waiting at the gate and checkpoints.db at 444,
@@ -222,7 +220,6 @@ def test_A_I5_3_readonly_checkpoint_is_repeatable(ws: Workspace):
     assert len(ws.decisions(thread)) == 1, ws.jsonl(thread).read_text(encoding="utf-8")
 
 
-@pending
 def test_A_I5_4_checkpoint_dir_is_a_file_creates_nothing(tmp_path: Path):
     """A-I5-4 (I5.3, #42): with --checkpoint-dir pointing to a file and a --reports-dir
     that does not exist, run exits 1 with `cannot write to checkpoint dir` and the
