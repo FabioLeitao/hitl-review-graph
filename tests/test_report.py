@@ -2,6 +2,8 @@
 
 from pathlib import Path
 
+import pytest
+
 from review_graph.report import render_report
 from review_graph.state import Diff, Finding
 
@@ -55,7 +57,10 @@ def test_D_I4_26_key_uses_the_reanchored_line():
 
 
 def test_D_I4_27_without_duplicates_the_text_is_the_one_of_main():
-    """Expected text recorded from write_report_node on `main` (383cf48), quickstart state."""
+    """Expected text recorded from write_report_node on `main` (383cf48), quickstart state.
+
+    D-I5-22: only the evidence fence changed to its own line (I5.5, ADR-020).
+    """
     findings = [
         _f(16, "high", "SQL injection via f-string", evidence=QUERY),
         _f(14, "critical", "Hardcoded secret key exposed"),
@@ -73,15 +78,86 @@ def test_D_I4_27_without_duplicates_the_text_is_the_one_of_main():
         "# Code Review Report\n\n"
         "## HIGH: SQL injection via f-string\n"
         "File: src/auth.py:16\n"
-        "Evidence: ```\n" + QUERY + "\n```\n\n"
+        "Evidence:\n```\n" + QUERY + "\n```\n\n"
         "## CRITICAL: Hardcoded secret key exposed\n"
         "File: src/auth.py:14\n"
-        "Evidence: ```\n" + SECRET + "\n```\n\n"
+        "Evidence:\n```\n" + SECRET + "\n```\n\n"
         "## MEDIUM: Function returns result without validation\n"
         "File: src/auth.py:17\n"
-        "Evidence: ```\nreturn execute_query(query)\n```\n\n\n"
+        "Evidence:\n```\nreturn execute_query(query)\n```\n\n\n"
         "## Node status\n"
         "- reviewer: ok (attempts: 1)\n"
         "- security: ok (attempts: 1)\n"
         "- adversarial: ok (attempts: 1)"
     )
+
+
+# ---------------------------------------------------------------- I5.5 (ADR-020)
+
+
+def _fenced_diff(evidence: str) -> Diff:
+    """A diff whose added lines are exactly the evidence, so the finding is grounded."""
+    lines = evidence.split("\n")
+    body = "".join(f"+{line}\n" for line in lines)
+    return Diff(
+        f"diff --git a/x.py b/x.py\n--- a/x.py\n+++ b/x.py\n@@ -0,0 +1,{len(lines)} @@\n" + body
+    )
+
+
+def _entry(evidence: str) -> str:
+    finding = Finding(file="x.py", line=1, severity="high", claim="c", evidence=evidence)
+    text = render_report([finding], _fenced_diff(evidence), {}, {})
+    assert "## HIGH: c\n" in text, "preparação: o achado não ficou ancorado"
+    return text
+
+
+def test_D_I5_19_fence_on_its_own_line():
+    text = render_report([_f(14, "critical", "A")], DIFF, DECISIONS, METRICS)
+
+    assert f"File: src/auth.py:14\nEvidence:\n```\n{SECRET}\n```\n" in text
+
+
+BACKTICK_RUNS = (1, 2, 3, 4, 6)
+
+
+def _with_run(k: int) -> str:
+    return f"a {'`' * k} b"
+
+
+@pytest.mark.parametrize("k", BACKTICK_RUNS)
+def test_D_I5_20_fence_is_longer_than_the_longest_backtick_run(k: int):
+    evidence = _with_run(k)
+    fence = "`" * max(3, k + 1)
+
+    lines = _entry(evidence).split("\n")
+
+    assert "Evidence:" in lines, "\n".join(lines)
+    i = lines.index("Evidence:")
+    assert lines[i + 1] == fence
+    assert lines[i + 2] == evidence
+    assert lines[i + 3] == fence
+
+
+def _fenced_body(text: str) -> str:
+    """Text between the `Evidence:` + opening fence and the first line made only of
+    at least as many backticks as the fence."""
+    lines = text.split("\n")
+    assert "Evidence:" in lines, "\n".join(lines)
+    i = lines.index("Evidence:")
+    fence = lines[i + 1]
+    assert fence and set(fence) == {"`"} and len(fence) >= 3, fence
+    body = []
+    for line in lines[i + 2 :]:
+        if line and set(line) == {"`"} and len(line) >= len(fence):
+            return "\n".join(body)
+        body.append(line)
+    raise AssertionError("fence never closed")
+
+
+@pytest.mark.parametrize(
+    "evidence",
+    [_with_run(k) for k in BACKTICK_RUNS]
+    + ["```\ninside\n````", "x = 1\n``\n" + "`" * 6 + "\ny = 2"],
+)
+def test_D_I5_21_no_evidence_line_closes_the_fence(evidence: str):
+    assert _fenced_body(_entry(evidence)) == evidence
