@@ -18,6 +18,8 @@ metadata:
 - Um JSONL aberto em modo append duplica linhas quando a mesma thread roda de novo. Confira a ordem e a unicidade no `stats`.
 - Guarda que olha só o checkpoint (`checkpoints.db`) enquanto a evidência mora no `--reports-dir`: apagar uma pasta e não a outra reabre a thread e mistura eventos/`.md` antigos. Confira também os README que mandam "apagar o checkpoint".
 - Decisão irreversível gravada (checkpoint) antes da evidência (`.md`, evento): um `OSError` na escrita deixa a decisão sem evidência e sem como repetir. A CLI só captura `ValueError`.
+- Pré-checagem de pasta que usa `Path.exists()` (o `dir_usable` da I5.3) segue o link: um symlink pendente passa como "não existe", e o `mkdir(exist_ok=True)` depois dá `FileExistsError` cru. Sonde o link pendente; o certo é `os.path.lexists`.
+- Antes de afirmar "exceção X não é capturada", confira a hierarquia: `UnicodeEncodeError`/`UnicodeDecodeError` herdam de `ValueError`, e o `main` captura `(ValueError, OSError)`. Já o `ormsgpack` recusa string com surrogate com `TypeError`, que o `main` não captura.
 
 ## Testes
 - Um teste de aceitação alterado num commit `feat:` (troca de fixture, asserção nova sobre um campo inventado pela implementação) aparece na pré-checagem. Separe esses casos dos commits que só tiram `xfail`, que são legítimos.
