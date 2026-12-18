@@ -1713,3 +1713,72 @@ class TestI5MdMode:
 
         assert "cannot write evidence" in capfd.readouterr().err
         assert list(t.reports.glob(f".{t.id}.md.*.tmp")) == []
+
+
+BIDI = ROOT / "tests" / "acceptance_data" / "fake_model_bidi.json"
+
+
+class TestI5ShowEscape:
+    """D-I5-15 a D-I5-18: o `show` escapa bidi e invisíveis (I5.4, ADR-019)."""
+
+    @pytest.mark.parametrize(
+        ("char", "escaped"),
+        [
+            ("\u00ad", "\\xad"),
+            ("\u061c", "\\u061c"),
+            ("\u200b", "\\u200b"),
+            ("\u200f", "\\u200f"),
+            ("\u2028", "\\u2028"),
+            ("\u202e", "\\u202e"),
+            ("\u2060", "\\u2060"),
+            ("\u2064", "\\u2064"),
+            ("\u2066", "\\u2066"),
+            ("\u2069", "\\u2069"),
+            ("\ufeff", "\\ufeff"),
+        ],
+    )
+    def test_D_I5_15_bidi_and_invisibles_are_escaped(self, char: str, escaped: str):
+        from review_graph.cli import escape_control_chars
+
+        assert escape_control_chars(char) == escaped
+
+    def test_D_I5_16_control_chars_as_today(self):
+        from review_graph.cli import escape_control_chars
+
+        assert escape_control_chars("\x1b") == "\\x1b"
+        assert escape_control_chars("\x9f") == "\\x9f"
+        assert escape_control_chars("a\nb\tc") == "a\nb\tc"
+
+    @pytest.mark.parametrize(
+        "char",
+        [
+            "\u200a",
+            "\u2027",
+            "\u202f",
+            "\u205f",
+            "\u206a",
+            "\ufefe",
+            "\u00ac",
+            "\u00ae",
+            "é",
+            "中",
+            "\U0001f600",
+        ],
+    )
+    def test_D_I5_17_neighbours_pass_unchanged(self, char: str):
+        from review_graph.cli import escape_control_chars
+
+        assert escape_control_chars(char) == char
+
+    def test_D_I5_18_show_escapes_the_md_stays_raw(self, tmp_path: Path, capfd):
+        t = _Thread(tmp_path, "pr43-a1b2c3d4")
+        assert _run_main(t, "--model", f"fake://{BIDI}") == 0
+        capfd.readouterr()
+
+        assert _main(["show", t.id, "--checkpoint-dir", str(t.ckpt)]) == 0
+        out = capfd.readouterr().out
+        assert "\\u202e" in out
+        assert "\u202e" not in out
+
+        assert _main(["resume", t.id, "--approve", *t.dirs()]) == 0
+        assert "\u202e" in t.md.read_text(encoding="utf-8")
