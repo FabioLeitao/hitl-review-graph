@@ -26,3 +26,5 @@ metadata:
 **Sessão 2026-12-18 (sem trabalho de código):** auditoria de prompts em `~/.claude`; os revisores não esperam mais teste com `sleep` nem commitam memória direto no `main` (levar ao repositório do framework). Em aberto com o operador: toda primeira revisão é em duas fases? (devs, QA, builder e documentador chamam o revisor-senior direto, sem o parecer cego).
 
 **Rodada 5 (fechada 2026-12-18, US$ 15,97). Vale sobre os "próximos passos" acima:** I5 entregue no PR #53 (44911ca), revisado (ressalvas, sem bloqueante), CI verde, sugestões com destino (#55, #56; #52). Falta só `gh pr merge 53 --merge` (modo automático barrou: pedir ao usuário), depois evento `merge` nas #40-#45, mesclar o #54 (memória do revisor) e commitar a memória do revisor-cego (project_impl_prs.md, sem commit no clone). Fila sem `docs/plano.md`: o fila.py falha neste projeto.
+
+**Pós-merge do I5 (2026-12-18):** o usuário mesclou o #53 (f39486c); #40-#45 fechadas, eventos `merge` registrados, memória do revisor-cego no main. Falta só o #54 (memória do revisor). Próximo: #55, #56, #52, #50, #47, #18, #8.
