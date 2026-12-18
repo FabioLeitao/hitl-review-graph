@@ -261,8 +261,20 @@ def evidence_status(thread_id: str, reports_path: Path) -> EvidenceStatus:
 
 def telemetry_complete(thread_id: str, reports_path: Path, metrics: dict) -> bool:
     """Whether every model node in ``metrics`` has a valid node line in the ``.jsonl``
-    (I5.6, ADR-021), without creating anything."""
-    raise NotImplementedError
+    (I5.6, ADR-021), without creating anything.
+
+    A node line has ``event`` equal to ``"node"`` or missing (before schema 1, as in
+    ``stats``); invalid lines are ignored. An ``OSError`` opening the file propagates.
+    """
+    required = {node for node in MODEL_NODES if node in metrics}
+    if not required:
+        return True
+    jsonl = reports_path / f"{thread_id}.jsonl"
+    if not jsonl.exists():
+        return False
+    events, _ignored = read_events(jsonl)
+    seen = {e.get("node") for e in events if e.get("event", "node") == "node"}
+    return required <= seen
 
 
 def thread_state(thread_id: str, checkpoint_dir: str | None) -> tuple[ThreadStatus, dict]:
@@ -413,6 +425,10 @@ def run_command(
         raise ValueError(f"unknown thread: {thread_id}")
     elif status == "incomplete" or evidence == "verdict":
         raise ValueError(f"thread {thread_id} is not waiting at human_gate")
+    elif status == "waiting" and not telemetry_complete(
+        thread_id, reports_path, values.get("metrics", {})
+    ):
+        raise ValueError(f"thread {thread_id} has incomplete telemetry; use a new thread")
     elif status == "decided":
         # The decision is already final in the checkpoint; only its evidence is missing
         # (ADR-013). It is recorded only for the same decision.

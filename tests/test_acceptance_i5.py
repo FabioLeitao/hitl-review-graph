@@ -295,7 +295,6 @@ def test_A_I5_6_evidence_fence_on_its_own_line(ws: Workspace):
 # ------------------------------------------------------------------ I5.6 (#45)
 
 
-@pending
 @pytest.mark.parametrize("missing", NODES)
 def test_A_I5_7_incomplete_telemetry_is_refused(ws: Workspace, missing: str):
     """A-I5-7 (I5.6, #45): after a quickstart run, with the .jsonl rewritten without the
