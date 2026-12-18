@@ -1782,3 +1782,262 @@ class TestI5ShowEscape:
 
         assert _main(["resume", t.id, "--approve", *t.dirs()]) == 0
         assert "\u202e" in t.md.read_text(encoding="utf-8")
+
+
+def _chmod_back(request, *paths: Path) -> None:
+    """Give write back to the paths at the end of the test, so tmp_path can be cleaned."""
+
+    def restore() -> None:
+        for p in paths:
+            if p.exists():
+                p.chmod(0o755 if p.is_dir() else 0o644)
+
+    request.addfinalizer(restore)
+
+
+def _tree(base: Path) -> set[str]:
+    return {str(p.relative_to(base)) for p in base.rglob("*")}
+
+
+def _decided_without_evidence(t: "_Thread", monkeypatch) -> None:
+    """A thread decided as approve in the checkpoint with no human_decision event."""
+    t.run()
+    with monkeypatch.context() as m:
+        _fail_decision_event(m)
+        assert _resume_main(t, "--approve") == 1
+    assert _decisions(t) == []
+
+
+class TestI5Checkpoint:
+    """D-I5-5 a D-I5-14 e D-I5-32: falhas do checkpoint (I5.3, ADR-018)."""
+
+    @pytest.mark.parametrize("command", ["show", "run", "resume"])
+    def test_D_I5_5_not_a_database_exits_1_without_traceback(
+        self, tmp_path: Path, capfd, command: str
+    ):
+        t = _Thread(tmp_path, "pr42-a1b2c3d4")
+        t.ckpt.mkdir()
+        t.db.write_bytes(b"not a sqlite database " * 7 + b"x" * 6)
+        assert t.db.stat().st_size == 160
+        argv = {
+            "show": ["show", t.id, "--checkpoint-dir", str(t.ckpt)],
+            "run": ["run", str(t.diff), "--thread", t.id, *t.dirs()],
+            "resume": ["resume", t.id, "--approve", *t.dirs()],
+        }[command]
+        capfd.readouterr()
+
+        code = _main(argv)
+
+        err = capfd.readouterr().err
+        assert code == 1, err
+        assert err.startswith(f"review: cannot use checkpoint {t.db}: "), err
+        assert "Traceback" not in err
+        assert not t.reports.exists() or list(t.reports.iterdir()) == []
+
+    def test_D_I5_6_and_7_readonly_database_is_repeatable(self, tmp_path: Path, capfd, request):
+        """D-I5-6: o banco 444 recusa sem traceback; D-I5-7: de volta a 644, a mesma
+        chamada decide, com um human_decision só."""
+        from review_graph.cli import thread_status
+
+        _skip_if_root()
+        t = _Thread(tmp_path, "pr42-b2c3d4e5")
+        t.run()
+        t.db.chmod(0o444)
+        wal_shm = [t.ckpt / "checkpoints.db-wal", t.ckpt / "checkpoints.db-shm"]
+        _chmod_back(request, t.db, *wal_shm)
+        capfd.readouterr()
+
+        code = _resume_main(t, "--approve")
+
+        err = capfd.readouterr().err
+        assert code == 1, err
+        assert err.startswith(f"review: cannot use checkpoint {t.db}: "), err
+        assert "Traceback" not in err
+        assert not t.md.exists() and _decisions(t) == []
+        assert thread_status(t.id, str(t.ckpt)) == "waiting"
+
+        for p in (t.db, *wal_shm):
+            if p.exists():
+                p.chmod(0o644)
+
+        assert _resume_main(t, "--approve") == 0
+        assert t.md.is_file()
+        assert len(_decisions(t)) == 1
+
+    def test_D_I5_8_checkpoint_dir_is_a_file(self, tmp_path: Path, capfd):
+        t = _Thread(tmp_path, "pr42-c3d4e5f6")
+        t.ckpt.write_text("not a dir")
+        before = _tree(tmp_path)
+        capfd.readouterr()
+
+        code = _run_main(t)
+
+        err = capfd.readouterr().err
+        assert code == 1, err
+        assert err == f"review: cannot write to checkpoint dir: {t.ckpt}\n"
+        assert not t.reports.exists()
+        assert _tree(tmp_path) == before
+
+    def test_D_I5_9_missing_levels_under_readonly_parent(self, tmp_path: Path, capfd, request):
+        _skip_if_root()
+        ro = tmp_path / "ro"
+        ro.mkdir()
+        ro.chmod(0o555)
+        _chmod_back(request, ro)
+        ckpt = ro / "a" / "b"
+        reports = tmp_path / "new" / "x" / "y"
+        before = _tree(tmp_path)
+        capfd.readouterr()
+
+        code = _main(
+            [
+                "run",
+                str(VULNERABLE_DIFF),
+                "--thread",
+                "pr42-d4e5f6a7",
+                "--checkpoint-dir",
+                str(ckpt),
+                "--reports-dir",
+                str(reports),
+            ]
+        )
+
+        err = capfd.readouterr().err
+        assert code == 1, err
+        assert err == f"review: cannot write to checkpoint dir: {ckpt}\n"
+        assert not (tmp_path / "new").exists()
+        assert _tree(tmp_path) == before
+
+    def test_D_I5_10_empty_readonly_checkpoint_dir(self, tmp_path: Path, capfd, request):
+        _skip_if_root()
+        t = _Thread(tmp_path, "pr42-e5f6a7b8")
+        t.ckpt.mkdir()
+        t.ckpt.chmod(0o555)
+        _chmod_back(request, t.ckpt)
+        before = _tree(tmp_path)
+        capfd.readouterr()
+
+        code = _run_main(t)
+
+        err = capfd.readouterr().err
+        assert code == 1, err
+        assert err == f"review: cannot write to checkpoint dir: {t.ckpt}\n"
+        assert "Traceback" not in err
+        assert not t.reports.exists()
+        assert _tree(tmp_path) == before
+
+    def test_D_I5_11_reports_dir_under_readonly_parent(self, tmp_path: Path, capfd, request):
+        _skip_if_root()
+        parent = tmp_path / "ro"
+        parent.mkdir()
+        parent.chmod(0o555)
+        _chmod_back(request, parent)
+        reports = parent / "reports"
+        ckpt = tmp_path / "checkpoints"
+        before = _tree(tmp_path)
+        capfd.readouterr()
+
+        code = _main(
+            [
+                "run",
+                str(VULNERABLE_DIFF),
+                "--thread",
+                "pr42-f6a7b8c9",
+                "--checkpoint-dir",
+                str(ckpt),
+                "--reports-dir",
+                str(reports),
+            ]
+        )
+
+        err = capfd.readouterr().err
+        assert code == 1, err
+        assert err == f"review: cannot write to reports dir: {reports}\n"
+        assert _tree(tmp_path) == before
+
+    def test_D_I5_12_recovery_with_readonly_database(
+        self, tmp_path: Path, capfd, request, monkeypatch
+    ):
+        _skip_if_root()
+        t = _Thread(tmp_path, "pr42-a7b8c9d0")
+        _decided_without_evidence(t, monkeypatch)
+        t.db.chmod(0o444)
+        _chmod_back(request, t.db)
+        capfd.readouterr()
+
+        code = _resume_main(t, "--approve")
+
+        err = capfd.readouterr().err
+        assert code == 0, err
+        assert f"review: evidence recovered for thread {t.id}" in err
+        assert len(_decisions(t)) == 1
+
+    def test_D_I5_32_recovery_with_readonly_checkpoint_dir(
+        self, tmp_path: Path, capfd, request, monkeypatch
+    ):
+        _skip_if_root()
+        t = _Thread(tmp_path, "pr42-b8c9d0e1")
+        _decided_without_evidence(t, monkeypatch)
+        reports_before = _tree(t.reports)
+        jsonl = t.jsonl.read_bytes()
+        md = t.md.read_bytes()
+        t.ckpt.chmod(0o555)
+        _chmod_back(request, t.ckpt)
+        capfd.readouterr()
+
+        code = _resume_main(t, "--approve")
+
+        err = capfd.readouterr().err
+        assert code == 1, err
+        assert err.startswith(f"review: cannot use checkpoint {t.db}: "), err
+        assert "Traceback" not in err
+        assert _tree(t.reports) == reports_before
+        assert t.jsonl.read_bytes() == jsonl and t.md.read_bytes() == md
+
+    def test_D_I5_13_open_saver_converts_only_sqlite_errors(self, tmp_path: Path):
+        import sqlite3
+
+        from review_graph.cli import open_saver
+
+        db = tmp_path / "checkpoints.db"
+        conns = []
+
+        with pytest.raises(ValueError) as exc:
+            with open_saver(str(db)) as saver:
+                conns.append(saver.conn)
+                raise ValueError("x")
+        assert str(exc.value) == "x"
+
+        with pytest.raises(ValueError) as exc:
+            with open_saver(str(db)) as saver:
+                conns.append(saver.conn)
+                raise sqlite3.OperationalError("boom")
+        assert str(exc.value) == f"cannot use checkpoint {db}: boom"
+        assert exc.value.__cause__ is None and exc.value.__suppress_context__
+
+        for conn in conns:
+            with pytest.raises(sqlite3.ProgrammingError):
+                conn.execute("select 1")
+
+    def test_D_I5_14_dir_usable(self, tmp_path: Path, request):
+        """Função escolhida: `dir_usable(path: Path) -> bool`, em `cli.py`."""
+        from review_graph.cli import dir_usable
+
+        _skip_if_root()
+        ok = tmp_path / "ok"
+        ok.mkdir()
+        ro = tmp_path / "ro"
+        ro.mkdir()
+        ro.chmod(0o555)
+        _chmod_back(request, ro)
+        a_file = tmp_path / "file"
+        a_file.write_text("x")
+        before = _tree(tmp_path)
+
+        assert dir_usable(ok) is True
+        assert dir_usable(ro) is False
+        assert dir_usable(ok / "new" / "deeper") is True
+        assert dir_usable(ro / "new") is False
+        assert dir_usable(a_file) is False
+        assert dir_usable(a_file / "child") is False
+        assert _tree(tmp_path) == before

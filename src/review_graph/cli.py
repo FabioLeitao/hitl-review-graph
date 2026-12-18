@@ -281,6 +281,11 @@ def thread_status(thread_id: str, checkpoint_dir: str | None) -> ThreadStatus:
     return thread_state(thread_id, checkpoint_dir)[0]
 
 
+def dir_usable(path: Path) -> bool:
+    """Whether ``path`` can be used as a dir, without creating anything (ADR-018)."""
+    raise NotImplementedError
+
+
 def ensure_writable_reports_dir(reports_path: Path) -> None:
     """Create the reports dir and check that it can be written to (I4.1, step 5)."""
     try:
