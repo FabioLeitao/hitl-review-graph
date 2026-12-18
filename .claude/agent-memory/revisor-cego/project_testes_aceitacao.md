@@ -10,6 +10,11 @@ metadata:
 - Quando um PR remove um teste "porque o teste X cobre", leia o X: neste projeto a cobertura alegada já foi parcial (exceção numa só tentativa, sem assert do campo `error`).
 - `xfail(strict=True, raises=AssertionError)` com helper `ok()` (que também dá `AssertionError`) na preparação: falha de setup vira xfail silencioso. O log `-q` do CI só mostra o `x` (ache a posição pela ordem de coleta); prove o motivo reproduzindo de fora contra a CLI do `main`.
 - Desenhos "confirmar e documentar" (ex.: I3) especificam o que já existe: o QA entra testes sem marca. Confira se o único pendente tem item `D-*` e critério na issue, senão a marca fica esquecida.
+- Asserção de "não escreveu" só vale se o comando chega ao diretório observado: o `show` não tem `--reports-dir` e grava no padrão (`~/.hitl-reports`), então conferir `ws.reports` depois dele é vazio. Cruze cada asserção de efeito com o parser em `cli.py`.
+- Helper que filtra a saída antes do assert (ex.: `table_rows` só com linhas de `NODES`) esvazia a cláusula "só N linhas": a linha a mais é descartada. Conte a saída inteira.
+- Asserção de "sem texto de evidência no `.jsonl`" só vale num cenário com descarte (`dropped_findings`); no quickstart nada é descartado.
+- Em teste pendente, procure `assert` em helper de preparação (`report()`, `returncode == 0` de perna que já funciona no `main`): vira `xfail` silencioso.
+- Testes de recusa (saída 1 + mensagem) costumam não conferir que nada foi gravado: bytes do `.jsonl`/`.md` e pastas não recriadas. O README promete "exit 1 → nothing is written"; cobre isso.
 
-**Why:** padrões vistos na revisões cegas dos PRs #12 e #20 (2026-12-07/08).
+**Why:** padrões vistos nas revisões cegas dos PRs #12 e #20 (2026-12-07/08) e #46 (2026-12-08).
 **How to apply:** em todo PR de testes do QA ou PR que mexa em testes de aceitação.

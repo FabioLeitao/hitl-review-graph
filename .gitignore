@@ -152,3 +152,5 @@ telemetry/
 eval/results/
 examples/*.diff
 !examples/vulnerable.diff
+# Pareceres locais da fase cega da revisão
+.claude/revisao-cega/

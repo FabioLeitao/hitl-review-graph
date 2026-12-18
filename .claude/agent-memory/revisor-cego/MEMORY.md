@@ -1,2 +1,3 @@
 - [Testes de aceitação](project_testes_aceitacao.md) — caixa-preta, IDs A4-* em 4.md/4-c.md, cobertura alegada parcial
 - [PRs de release](project_release_prs.md) — literais do CHANGELOG, contagem sem resumo no CI, README A4 defasado, sdist, LINT_HERE_EXIT
+- [PRs de implementação](project_impl_prs.md) — épico com passo do operador + Closes, escrita após checkpoint, vermelho do test: por leitura
