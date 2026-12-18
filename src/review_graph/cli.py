@@ -481,12 +481,23 @@ def show_command(thread_id: str, checkpoint_dir: str | None) -> str:
     return escape_control_chars(report)
 
 
-SHOW_CONTROL_CHARS = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
+# Explicit class, without unicodedata, so 3.12 and 3.13 agree (ADR-019): C0 but \n and
+# \t, DEL and C1, soft hyphen, Arabic letter mark, zero-width and direction marks,
+# line/paragraph separators and bidi embeddings, invisible operators, bidi isolates, BOM.
+SHOW_CONTROL_CHARS = re.compile(
+    r"[\x00-\x08\x0b-\x1f\x7f-\x9f\u00ad\u061c\u200b-\u200f\u2028-\u202e"
+    r"\u2060-\u2064\u2066-\u2069\ufeff]"
+)
+
+
+def _escape_char(match: re.Match[str]) -> str:
+    code = ord(match.group())
+    return f"\\x{code:02x}" if code <= 0xFF else f"\\u{code:04x}"
 
 
 def escape_control_chars(text: str) -> str:
-    """U+0000-U+001F (but ``\\n`` and ``\\t``), U+007F and U+0080-U+009F as ``\\xNN``."""
-    return SHOW_CONTROL_CHARS.sub(lambda m: f"\\x{ord(m.group()):02x}", text)
+    """Escape the ``SHOW_CONTROL_CHARS`` class: ``\\xNN`` up to U+00FF, ``\\uNNNN`` above."""
+    return SHOW_CONTROL_CHARS.sub(_escape_char, text)
 
 
 def load_checkpoint(thread_id: str, checkpoint_dir: str) -> dict[str, Any] | None:

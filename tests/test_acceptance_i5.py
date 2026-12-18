@@ -242,7 +242,6 @@ def test_A_I5_4_checkpoint_dir_is_a_file_creates_nothing(tmp_path: Path):
 # ------------------------------------------------------------------ I5.4 (#43)
 
 
-@pending
 def test_A_I5_5_show_escapes_bidi_md_stays_raw(ws: Workspace):
     """A-I5-5 (I5.4, #43): after a run with fake_model_bidi.json, show prints the
     escapes `\\u202e`, `\\u202c` and `\\u2028` and none of those characters; after the
