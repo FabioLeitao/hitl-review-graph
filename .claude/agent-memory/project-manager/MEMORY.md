@@ -1,4 +1,4 @@
-- [Rodada em andamento](rodada-em-andamento.md) — rodada 4 fechada 2026-12-08; próximo: conferir PR #48, depois liberar I5
+- [Rodada em andamento](rodada-em-andamento.md) — rodada 4 fechada 2026-12-08; próximo: liberar o I5 ao backend-dev (#48 mesclado)
 - [Persona no OpenCode](feedback-opencode-persona.md) — trocar para a persona do papel antes de enviar
 - [Custo de externo](feedback-custo-externo.md) — todo papel externo com uso registrado entra no evento custo e no docs/custos.md
 - [Autônomo faz push](feedback-autonomo-push.md) — no autônomo o PM commita, empurra, abre PR e mescla
