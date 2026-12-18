@@ -1650,3 +1650,66 @@ class TestI4Show:
 
         assert _main(["show", t.id, "--checkpoint-dir", str(t.ckpt)]) == 0
         assert capfd.readouterr().out.startswith("# Code Review Report\n")
+
+
+# ---------------------------------------------------------------- épico I5
+
+
+def _run_main(t: "_Thread", *extra: str) -> int:
+    return _main(["run", str(t.diff), "--thread", t.id, *t.dirs(), *extra])
+
+
+def _set_umask(monkeypatch_or_request, value: int) -> None:
+    """Set the process umask and restore it at the end of the test."""
+    import os
+
+    old = os.umask(value)
+    monkeypatch_or_request.addfinalizer(lambda: os.umask(old))
+
+
+def _mode(path: Path) -> int:
+    return path.stat().st_mode & 0o777
+
+
+class TestI5MdMode:
+    """D-I5-1 a D-I5-4: o `.md` segue o umask (I5.1, ADR-017)."""
+
+    @pytest.mark.parametrize(("umask", "mode"), [(0o022, 0o644), (0o007, 0o660), (0o077, 0o600)])
+    def test_D_I5_1_and_2_md_mode_follows_umask(self, tmp_path: Path, request, umask, mode):
+        """D-I5-1 (022) e D-I5-2 (007 [novo], 077 [guarda])."""
+        _set_umask(request, umask)
+        t = _Thread(tmp_path, "pr40-a1b2c3d4")
+        assert _run_main(t, "--model", f"fake://{QUICKSTART}") == 0
+        assert _resume_main(t, "--approve") == 0
+
+        assert _mode(t.md) == mode, oct(_mode(t.md))
+        assert _mode(t.md) == _mode(t.jsonl)
+
+    def test_D_I5_3_recovery_rewrites_md_with_umask_mode(
+        self, tmp_path: Path, request, monkeypatch, capfd
+    ):
+        _set_umask(request, 0o022)
+        t = _Thread(tmp_path, "pr40-b2c3d4e5")
+        t.run()
+        with monkeypatch.context() as m:
+            _fail_decision_event(m)
+            assert _resume_main(t, "--approve") == 1
+        assert t.md.is_file() and _decisions(t) == []
+        t.md.chmod(0o600)
+        capfd.readouterr()
+
+        assert _resume_main(t, "--approve") == 0
+
+        assert f"review: evidence recovered for thread {t.id}" in capfd.readouterr().err
+        assert _mode(t.md) == 0o644, oct(_mode(t.md))
+
+    def test_D_I5_4_md_as_directory_leaves_no_temporary(self, tmp_path: Path, capfd):
+        t = _Thread(tmp_path, "pr40-c3d4e5f6")
+        t.run()
+        t.md.mkdir()
+        capfd.readouterr()
+
+        assert _resume_main(t, "--approve") == 1
+
+        assert "cannot write evidence" in capfd.readouterr().err
+        assert list(t.reports.glob(f".{t.id}.md.*.tmp")) == []
