@@ -2041,3 +2041,95 @@ class TestI5Checkpoint:
         assert dir_usable(a_file) is False
         assert dir_usable(a_file / "child") is False
         assert _tree(tmp_path) == before
+
+
+def _rewrite_jsonl(t: "_Thread", edit) -> None:
+    """Rewrite the node lines of the thread's .jsonl through ``edit(line, event) -> line``."""
+    lines = t.jsonl.read_text().splitlines()
+    out = [edit(line, json.loads(line)) for line in lines]
+    t.jsonl.write_text("".join(f"{line}\n" for line in out if line is not None))
+
+
+class TestI5IncompleteTelemetry:
+    """D-I5-24 a D-I5-31: o resume recusa a thread com telemetria incompleta (I5.6, ADR-021)."""
+
+    def _assert_refused(self, t: "_Thread", capfd) -> None:
+        from review_graph.cli import thread_status
+
+        jsonl = t.jsonl.read_bytes() if t.jsonl.exists() else None
+        capfd.readouterr()
+
+        code = _resume_main(t, "--approve")
+
+        err = capfd.readouterr().err
+        assert code == 1, err
+        assert err == f"review: thread {t.id} has incomplete telemetry; use a new thread\n"
+        assert not t.md.exists()
+        assert (t.jsonl.read_bytes() if t.jsonl.exists() else None) == jsonl
+        assert thread_status(t.id, str(t.ckpt)) == "waiting"
+
+    def test_D_I5_24_missing_node_line_is_refused(self, tmp_path: Path, capfd):
+        t = _Thread(tmp_path, "pr45-a1b2c3d4")
+        t.run()
+        _rewrite_jsonl(t, lambda line, e: None if e.get("node") == "security" else line)
+        self._assert_refused(t, capfd)
+
+    def test_D_I5_25_missing_jsonl_is_refused(self, tmp_path: Path, capfd):
+        t = _Thread(tmp_path, "pr45-b2c3d4e5")
+        t.run()
+        t.jsonl.unlink()
+        self._assert_refused(t, capfd)
+
+    def test_D_I5_26_cut_node_line_counts_as_missing(self, tmp_path: Path, capfd):
+        t = _Thread(tmp_path, "pr45-c3d4e5f6")
+        t.run()
+        _rewrite_jsonl(
+            t, lambda line, e: line[: len(line) // 2] if e.get("node") == "security" else line
+        )
+        self._assert_refused(t, capfd)
+
+    def test_D_I5_27_run_without_model_still_resumes(self, tmp_path: Path, capfd):
+        t = _Thread(tmp_path, "pr45-d4e5f6a7")
+        assert _run_main(t) == 0
+        assert not t.jsonl.exists()
+
+        assert _main(["resume", t.id, "--approve", *t.dirs()]) == 0
+
+        assert [e["event"] for e in t.events()] == ["human_decision"]
+
+    def test_D_I5_28_trailing_invalid_line_is_ignored(self, tmp_path: Path, capfd):
+        t = _Thread(tmp_path, "pr45-e5f6a7b8")
+        t.run()
+        with t.jsonl.open("a") as f:
+            f.write('{"cut": \n')
+
+        assert _resume_main(t, "--approve") == 0
+
+    def test_D_I5_29_node_lines_without_event_key(self, tmp_path: Path, capfd):
+        t = _Thread(tmp_path, "pr45-f6a7b8c9")
+        t.run()
+        _rewrite_jsonl(t, lambda line, e: json.dumps({k: v for k, v in e.items() if k != "event"}))
+        assert all("event" not in e for e in t.events())
+
+        assert _resume_main(t, "--approve") == 0
+
+    def test_D_I5_30_decided_thread_recovers_without_node_lines(
+        self, tmp_path: Path, capfd, monkeypatch
+    ):
+        t = _Thread(tmp_path, "pr45-a7b8c9d0")
+        _decided_without_evidence(t, monkeypatch)
+        t.jsonl.unlink()
+        capfd.readouterr()
+
+        assert _resume_main(t, "--approve") == 0
+
+        assert f"review: evidence recovered for thread {t.id}" in capfd.readouterr().err
+        assert len(_decisions(t)) == 1
+
+    def test_D_I5_31_show_does_not_check_telemetry(self, tmp_path: Path, capfd):
+        t = _Thread(tmp_path, "pr45-b8c9d0e1")
+        t.run()
+        _rewrite_jsonl(t, lambda line, e: None if e.get("node") == "security" else line)
+        capfd.readouterr()
+
+        assert _main(["show", t.id, "--checkpoint-dir", str(t.ckpt)]) == 0

@@ -259,6 +259,12 @@ def evidence_status(thread_id: str, reports_path: Path) -> EvidenceStatus:
     return "nodes" if md.exists() else "none"
 
 
+def telemetry_complete(thread_id: str, reports_path: Path, metrics: dict) -> bool:
+    """Whether every model node in ``metrics`` has a valid node line in the ``.jsonl``
+    (I5.6, ADR-021), without creating anything."""
+    raise NotImplementedError
+
+
 def thread_state(thread_id: str, checkpoint_dir: str | None) -> tuple[ThreadStatus, dict]:
     """Where a thread stands and its checkpoint values, without creating anything.
 
