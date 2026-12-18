@@ -2,9 +2,18 @@
 
 from __future__ import annotations
 
+import re
+
 from review_graph.state import Diff, Finding, keep_grounded
 
 SEVERITY_ORDER = {"low": 0, "medium": 1, "high": 2, "critical": 3}
+BACKTICK_RUN = re.compile(r"`+")
+
+
+def evidence_fence(evidence: str) -> str:
+    """A fence longer than any backtick run of the evidence, at least three (ADR-020)."""
+    longest = max((len(run) for run in BACKTICK_RUN.findall(evidence)), default=0)
+    return "`" * max(3, longest + 1)
 
 
 def render_report(
@@ -30,7 +39,8 @@ def render_report(
             report_lines.append(f"File: {file}:{line}")
             if len(group) > 1:
                 report_lines.append(f"Reported: {len(group)} times")
-            report_lines.append(f"Evidence: ```\n{evidence}\n```")
+            fence = evidence_fence(evidence)
+            report_lines.append(f"Evidence:\n{fence}\n{evidence}\n{fence}")
             report_lines.append("")
     else:
         report_lines.append("No valid findings to report.")

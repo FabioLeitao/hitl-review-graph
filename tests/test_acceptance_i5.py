@@ -282,7 +282,6 @@ def _fenced_evidences(text: str) -> list[str]:
     return evidences
 
 
-@pending
 def test_A_I5_6_evidence_fence_on_its_own_line(ws: Workspace):
     """A-I5-6 (I5.5, #44): after the quickstart approve, each `Evidence:` of the .md is a
     line by itself, followed by a line of only backticks (3+), the evidence and a line
