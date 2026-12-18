@@ -53,7 +53,7 @@ Depois, veja as estatísticas por nó:
 uv run review stats demo1
 ```
 
-Uma thread é de uso único: o `run` numa thread que já tem checkpoint, ou cujo `<thread>.jsonl` ou `<thread>.md` já existe no `--reports-dir`, é recusado (`already exists`), e o `resume` numa thread já decidida, ou cujo `<thread>.jsonl` já tem um `human_decision`, também (`is not waiting at human_gate`). Para rodar o início rápido de novo, use uma `--thread` nova; apagar só o diretório de checkpoints não libera a thread, porque a evidência no `--reports-dir` (padrão `~/.hitl-reports`) continua a identificá-la.
+Uma thread é de uso único: o `run` numa thread que já tem checkpoint, ou cujo `<thread>.jsonl` ou `<thread>.md` já existe no `--reports-dir`, é recusado (`already exists`), e o `resume` numa thread já decidida, ou cujo `<thread>.jsonl` já tem um `human_decision`, também (`is not waiting at human_gate`), a não ser que a evidência dela falte (veja "cannot write evidence" abaixo). Para rodar o início rápido de novo, use uma `--thread` nova; apagar só o diretório de checkpoints não libera a thread, porque a evidência no `--reports-dir` (padrão `~/.hitl-reports`) continua a identificá-la.
 
 Flags:
 - `review run` exige `diff` (posicional) e `--thread`; opcional `--checkpoint-dir`, `--reports-dir`, `--model`

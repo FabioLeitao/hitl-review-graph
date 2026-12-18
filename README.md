@@ -53,7 +53,7 @@ Then view the per-node stats:
 uv run review stats demo1
 ```
 
-A thread is single-use: `run` on a thread that already has a checkpoint, or whose `<thread>.jsonl` or `<thread>.md` already exists in `--reports-dir`, is refused (`already exists`), and so is `resume` on a thread already decided or whose `<thread>.jsonl` already has a `human_decision` (`is not waiting at human_gate`). To rerun the quickstart, use a new `--thread`; deleting only the checkpoint dir does not free the thread, because the evidence in `--reports-dir` (default `~/.hitl-reports`) still identifies it.
+A thread is single-use: `run` on a thread that already has a checkpoint, or whose `<thread>.jsonl` or `<thread>.md` already exists in `--reports-dir`, is refused (`already exists`), and so is `resume` on a thread already decided or whose `<thread>.jsonl` already has a `human_decision` (`is not waiting at human_gate`), unless its evidence is missing (see "cannot write evidence" below). To rerun the quickstart, use a new `--thread`; deleting only the checkpoint dir does not free the thread, because the evidence in `--reports-dir` (default `~/.hitl-reports`) still identifies it.
 
 Flags:
 - `review run` requires `diff` (positional) and `--thread`; optional `--checkpoint-dir`, `--reports-dir`, `--model`
