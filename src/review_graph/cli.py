@@ -273,8 +273,8 @@ def telemetry_complete(thread_id: str, reports_path: Path, metrics: dict) -> boo
     if not jsonl.exists():
         return False
     events, _ignored = read_events(jsonl)
-    seen = {e.get("node") for e in events if e.get("event", "node") == "node"}
-    return required <= seen
+    node_events = [e for e in events if e.get("event", "node") == "node"]
+    return all(any(e.get("node") == node for e in node_events) for node in required)
 
 
 def thread_state(thread_id: str, checkpoint_dir: str | None) -> tuple[ThreadStatus, dict]:
