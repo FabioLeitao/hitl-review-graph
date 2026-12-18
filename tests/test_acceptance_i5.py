@@ -155,7 +155,6 @@ def ws(tmp_path: Path) -> Workspace:
 # ------------------------------------------------------------------ I5.1 (#40)
 
 
-@pending
 def test_A_I5_1_md_mode_follows_umask(ws: Workspace):
     """A-I5-1 (I5.1, #40): with umask 022 in the subprocess, run and resume --approve of
     the quickstart leave the .md with mode 644, the same as the .jsonl."""
@@ -173,7 +172,6 @@ def test_A_I5_1_md_mode_follows_umask(ws: Workspace):
 # ------------------------------------------------------------------ I5.3 (#42)
 
 
-@pending
 @pytest.mark.parametrize("command", ["show", "run", "resume"])
 def test_A_I5_2_corrupt_checkpoint_has_no_traceback(ws: Workspace, command: str):
     """A-I5-2 (I5.3, #42): with a checkpoints.db that is not SQLite, show, run and
@@ -194,7 +192,6 @@ def test_A_I5_2_corrupt_checkpoint_has_no_traceback(ws: Workspace, command: str)
         assert tree(ws.reports) == set(), sorted(tree(ws.reports))
 
 
-@pending
 @not_root
 def test_A_I5_3_readonly_checkpoint_is_repeatable(ws: Workspace):
     """A-I5-3 (I5.3, #42): with a thread waiting at the gate and checkpoints.db at 444,
@@ -223,7 +220,6 @@ def test_A_I5_3_readonly_checkpoint_is_repeatable(ws: Workspace):
     assert len(ws.decisions(thread)) == 1, ws.jsonl(thread).read_text(encoding="utf-8")
 
 
-@pending
 def test_A_I5_4_checkpoint_dir_is_a_file_creates_nothing(tmp_path: Path):
     """A-I5-4 (I5.3, #42): with --checkpoint-dir pointing to a file and a --reports-dir
     that does not exist, run exits 1 with `cannot write to checkpoint dir` and the
@@ -243,7 +239,6 @@ def test_A_I5_4_checkpoint_dir_is_a_file_creates_nothing(tmp_path: Path):
 # ------------------------------------------------------------------ I5.4 (#43)
 
 
-@pending
 def test_A_I5_5_show_escapes_bidi_md_stays_raw(ws: Workspace):
     """A-I5-5 (I5.4, #43): after a run with fake_model_bidi.json, show prints the
     escapes `\\u202e`, `\\u202c` and `\\u2028` and none of those characters; after the
@@ -283,7 +278,6 @@ def _fenced_evidences(text: str) -> list[str]:
     return evidences
 
 
-@pending
 def test_A_I5_6_evidence_fence_on_its_own_line(ws: Workspace):
     """A-I5-6 (I5.5, #44): after the quickstart approve, each `Evidence:` of the .md is a
     line by itself, followed by a line of only backticks (3+), the evidence and a line
@@ -301,7 +295,6 @@ def test_A_I5_6_evidence_fence_on_its_own_line(ws: Workspace):
 # ------------------------------------------------------------------ I5.6 (#45)
 
 
-@pending
 @pytest.mark.parametrize("missing", NODES)
 def test_A_I5_7_incomplete_telemetry_is_refused(ws: Workspace, missing: str):
     """A-I5-7 (I5.6, #45): after a quickstart run, with the .jsonl rewritten without the

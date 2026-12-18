@@ -28,6 +28,11 @@ e o projeto usa [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   `human_decision` sai 1 com `cannot write evidence ...; repeat the same resume to
   record it`, e o mesmo `resume`, repetido, grava a evidência a partir do checkpoint
   (I4.1).
+- `cannot write to checkpoint dir` e `cannot use checkpoint`: as duas pastas são
+  conferidas antes de criar qualquer uma, e uma falha do SQLite sai 1, sem traceback
+  e repetível (ADR-018, épico I5, I5.3).
+- O `resume` recusa a thread parada no gate com telemetria incompleta: `thread <id>
+  has incomplete telemetry; use a new thread` (ADR-021, I5.6).
 
 ### Changed
 
@@ -54,6 +59,14 @@ e o projeto usa [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   resultado (I4.3).
 - A suíte de testes não escreve mais em `~/.hitl-reports` nem em
   `~/.hitl-checkpoints` (`tests/conftest.py`).
+- O `.md` nasce com o modo do umask, como o `.jsonl`, e não mais `600` (ADR-017,
+  I5.1).
+- A evidência do `.md` fica entre cercas em linha própria, mais longas que qualquer
+  sequência de crases dela; o `.md` com dois achados ou mais volta a ser Markdown
+  válido (ADR-020, I5.5).
+- O `show` escapa também os controles de bidi e os invisíveis, com `\uNNNN` acima de
+  U+00FF (ADR-019, I5.4).
+- A thread de uso único remete à recuperação no README (I5.2).
 
 ## [0.1.0] - 2026-12-07
 

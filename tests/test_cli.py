@@ -1366,6 +1366,7 @@ class TestI4Recovery:
         assert sorted(p.name for p in t.reports.iterdir()) == [f"{t.id}.jsonl", f"{t.id}.md"]
 
     def test_D_I4_3_same_resume_recovers_the_evidence(self, tmp_path: Path, capfd):
+        """D-I5-23 [guarda]: o `.md` recuperado continua igual ao `render_report`."""
         t = _Thread(tmp_path, "pr25-c3d4e5f6")
         t.run()
         t.md.mkdir()
@@ -1564,6 +1565,7 @@ class TestI4Show:
     """D-I4-28 a D-I4-30 e a parte do show do D-I4-31: `review show` (I4.10)."""
 
     def test_D_I4_28_show_prints_the_report_the_approve_writes(self, tmp_path: Path, capfd):
+        """D-I5-23 [guarda]: o `show` continua igual ao `.md` mais `\\n`."""
         from review_graph.report import render_report
 
         t = _Thread(tmp_path, "pr34-a1b2c3d4")
@@ -1650,3 +1652,497 @@ class TestI4Show:
 
         assert _main(["show", t.id, "--checkpoint-dir", str(t.ckpt)]) == 0
         assert capfd.readouterr().out.startswith("# Code Review Report\n")
+
+
+# ---------------------------------------------------------------- épico I5
+
+
+def _run_main(t: "_Thread", *extra: str) -> int:
+    return _main(["run", str(t.diff), "--thread", t.id, *t.dirs(), *extra])
+
+
+def _set_umask(monkeypatch_or_request, value: int) -> None:
+    """Set the process umask and restore it at the end of the test."""
+    import os
+
+    old = os.umask(value)
+    monkeypatch_or_request.addfinalizer(lambda: os.umask(old))
+
+
+def _mode(path: Path) -> int:
+    return path.stat().st_mode & 0o777
+
+
+class TestI5MdMode:
+    """D-I5-1 a D-I5-4: o `.md` segue o umask (I5.1, ADR-017)."""
+
+    @pytest.mark.parametrize(("umask", "mode"), [(0o022, 0o644), (0o007, 0o660), (0o077, 0o600)])
+    def test_D_I5_1_and_2_md_mode_follows_umask(self, tmp_path: Path, request, umask, mode):
+        """D-I5-1 (022) e D-I5-2 (007 [novo], 077 [guarda])."""
+        _set_umask(request, umask)
+        t = _Thread(tmp_path, "pr40-a1b2c3d4")
+        assert _run_main(t, "--model", f"fake://{QUICKSTART}") == 0
+        assert _resume_main(t, "--approve") == 0
+
+        assert _mode(t.md) == mode, oct(_mode(t.md))
+        assert _mode(t.md) == _mode(t.jsonl)
+
+    def test_D_I5_3_recovery_rewrites_md_with_umask_mode(
+        self, tmp_path: Path, request, monkeypatch, capfd
+    ):
+        _set_umask(request, 0o022)
+        t = _Thread(tmp_path, "pr40-b2c3d4e5")
+        t.run()
+        with monkeypatch.context() as m:
+            _fail_decision_event(m)
+            assert _resume_main(t, "--approve") == 1
+        assert t.md.is_file() and _decisions(t) == []
+        t.md.chmod(0o600)
+        capfd.readouterr()
+
+        assert _resume_main(t, "--approve") == 0
+
+        assert f"review: evidence recovered for thread {t.id}" in capfd.readouterr().err
+        assert _mode(t.md) == 0o644, oct(_mode(t.md))
+
+    def test_D_I5_4_md_as_directory_leaves_no_temporary(self, tmp_path: Path, capfd):
+        t = _Thread(tmp_path, "pr40-c3d4e5f6")
+        t.run()
+        t.md.mkdir()
+        capfd.readouterr()
+
+        assert _resume_main(t, "--approve") == 1
+
+        assert "cannot write evidence" in capfd.readouterr().err
+        assert list(t.reports.glob(f".{t.id}.md.*.tmp")) == []
+
+
+BIDI = ROOT / "tests" / "acceptance_data" / "fake_model_bidi.json"
+
+
+class TestI5ShowEscape:
+    """D-I5-15 a D-I5-18: o `show` escapa bidi e invisíveis (I5.4, ADR-019)."""
+
+    @pytest.mark.parametrize(
+        ("char", "escaped"),
+        [
+            ("\u00ad", "\\xad"),
+            ("\u061c", "\\u061c"),
+            ("\u200b", "\\u200b"),
+            ("\u200f", "\\u200f"),
+            ("\u2028", "\\u2028"),
+            ("\u202e", "\\u202e"),
+            ("\u2060", "\\u2060"),
+            ("\u2064", "\\u2064"),
+            ("\u2066", "\\u2066"),
+            ("\u2069", "\\u2069"),
+            ("\ufeff", "\\ufeff"),
+        ],
+    )
+    def test_D_I5_15_bidi_and_invisibles_are_escaped(self, char: str, escaped: str):
+        from review_graph.cli import escape_control_chars
+
+        assert escape_control_chars(char) == escaped
+
+    def test_D_I5_16_control_chars_as_today(self):
+        from review_graph.cli import escape_control_chars
+
+        assert escape_control_chars("\x1b") == "\\x1b"
+        assert escape_control_chars("\x9f") == "\\x9f"
+        assert escape_control_chars("a\nb\tc") == "a\nb\tc"
+
+    @pytest.mark.parametrize(
+        "char",
+        [
+            "\u200a",
+            "\u2027",
+            "\u202f",
+            "\u205f",
+            "\u206a",
+            "\ufefe",
+            "\u00ac",
+            "\u00ae",
+            "é",
+            "中",
+            "\U0001f600",
+        ],
+    )
+    def test_D_I5_17_neighbours_pass_unchanged(self, char: str):
+        from review_graph.cli import escape_control_chars
+
+        assert escape_control_chars(char) == char
+
+    def test_D_I5_18_show_escapes_the_md_stays_raw(self, tmp_path: Path, capfd):
+        t = _Thread(tmp_path, "pr43-a1b2c3d4")
+        assert _run_main(t, "--model", f"fake://{BIDI}") == 0
+        capfd.readouterr()
+
+        assert _main(["show", t.id, "--checkpoint-dir", str(t.ckpt)]) == 0
+        out = capfd.readouterr().out
+        assert "\\u202e" in out
+        assert "\u202e" not in out
+
+        assert _main(["resume", t.id, "--approve", *t.dirs()]) == 0
+        assert "\u202e" in t.md.read_text(encoding="utf-8")
+
+
+def _chmod_back(request, *paths: Path) -> None:
+    """Give write back to the paths at the end of the test, so tmp_path can be cleaned."""
+
+    def restore() -> None:
+        for p in paths:
+            if p.exists():
+                p.chmod(0o755 if p.is_dir() else 0o644)
+
+    request.addfinalizer(restore)
+
+
+def _tree(base: Path) -> set[str]:
+    return {str(p.relative_to(base)) for p in base.rglob("*")}
+
+
+def _decided_without_evidence(t: "_Thread", monkeypatch) -> None:
+    """A thread decided as approve in the checkpoint with no human_decision event."""
+    t.run()
+    with monkeypatch.context() as m:
+        _fail_decision_event(m)
+        assert _resume_main(t, "--approve") == 1
+    assert _decisions(t) == []
+
+
+class TestI5Checkpoint:
+    """D-I5-5 a D-I5-14 e D-I5-32: falhas do checkpoint (I5.3, ADR-018)."""
+
+    @pytest.mark.parametrize("command", ["show", "run", "resume"])
+    def test_D_I5_5_not_a_database_exits_1_without_traceback(
+        self, tmp_path: Path, capfd, command: str
+    ):
+        t = _Thread(tmp_path, "pr42-a1b2c3d4")
+        t.ckpt.mkdir()
+        t.db.write_bytes(b"not a sqlite database " * 7 + b"x" * 6)
+        assert t.db.stat().st_size == 160
+        argv = {
+            "show": ["show", t.id, "--checkpoint-dir", str(t.ckpt)],
+            "run": ["run", str(t.diff), "--thread", t.id, *t.dirs()],
+            "resume": ["resume", t.id, "--approve", *t.dirs()],
+        }[command]
+        capfd.readouterr()
+
+        code = _main(argv)
+
+        err = capfd.readouterr().err
+        assert code == 1, err
+        assert err.startswith(f"review: cannot use checkpoint {t.db}: "), err
+        assert "Traceback" not in err
+        assert not t.reports.exists() or list(t.reports.iterdir()) == []
+
+    def test_D_I5_6_and_7_readonly_database_is_repeatable(self, tmp_path: Path, capfd, request):
+        """D-I5-6: o banco 444 recusa sem traceback; D-I5-7: de volta a 644, a mesma
+        chamada decide, com um human_decision só."""
+        from review_graph.cli import thread_status
+
+        _skip_if_root()
+        t = _Thread(tmp_path, "pr42-b2c3d4e5")
+        t.run()
+        t.db.chmod(0o444)
+        wal_shm = [t.ckpt / "checkpoints.db-wal", t.ckpt / "checkpoints.db-shm"]
+        _chmod_back(request, t.db, *wal_shm)
+        capfd.readouterr()
+
+        code = _resume_main(t, "--approve")
+
+        err = capfd.readouterr().err
+        assert code == 1, err
+        assert err.startswith(f"review: cannot use checkpoint {t.db}: "), err
+        assert "Traceback" not in err
+        assert not t.md.exists() and _decisions(t) == []
+        assert thread_status(t.id, str(t.ckpt)) == "waiting"
+
+        for p in (t.db, *wal_shm):
+            if p.exists():
+                p.chmod(0o644)
+
+        assert _resume_main(t, "--approve") == 0
+        assert t.md.is_file()
+        assert len(_decisions(t)) == 1
+
+    def test_D_I5_8_checkpoint_dir_is_a_file(self, tmp_path: Path, capfd):
+        t = _Thread(tmp_path, "pr42-c3d4e5f6")
+        t.ckpt.write_text("not a dir")
+        before = _tree(tmp_path)
+        capfd.readouterr()
+
+        code = _run_main(t)
+
+        err = capfd.readouterr().err
+        assert code == 1, err
+        assert err == f"review: cannot write to checkpoint dir: {t.ckpt}\n"
+        assert not t.reports.exists()
+        assert _tree(tmp_path) == before
+
+    def test_D_I5_9_missing_levels_under_readonly_parent(self, tmp_path: Path, capfd, request):
+        _skip_if_root()
+        ro = tmp_path / "ro"
+        ro.mkdir()
+        ro.chmod(0o555)
+        _chmod_back(request, ro)
+        ckpt = ro / "a" / "b"
+        reports = tmp_path / "new" / "x" / "y"
+        before = _tree(tmp_path)
+        capfd.readouterr()
+
+        code = _main(
+            [
+                "run",
+                str(VULNERABLE_DIFF),
+                "--thread",
+                "pr42-d4e5f6a7",
+                "--checkpoint-dir",
+                str(ckpt),
+                "--reports-dir",
+                str(reports),
+            ]
+        )
+
+        err = capfd.readouterr().err
+        assert code == 1, err
+        assert err == f"review: cannot write to checkpoint dir: {ckpt}\n"
+        assert not (tmp_path / "new").exists()
+        assert _tree(tmp_path) == before
+
+    def test_D_I5_10_empty_readonly_checkpoint_dir(self, tmp_path: Path, capfd, request):
+        _skip_if_root()
+        t = _Thread(tmp_path, "pr42-e5f6a7b8")
+        t.ckpt.mkdir()
+        t.ckpt.chmod(0o555)
+        _chmod_back(request, t.ckpt)
+        before = _tree(tmp_path)
+        capfd.readouterr()
+
+        code = _run_main(t)
+
+        err = capfd.readouterr().err
+        assert code == 1, err
+        assert err == f"review: cannot write to checkpoint dir: {t.ckpt}\n"
+        assert "Traceback" not in err
+        assert not t.reports.exists()
+        assert _tree(tmp_path) == before
+
+    def test_D_I5_11_reports_dir_under_readonly_parent(self, tmp_path: Path, capfd, request):
+        _skip_if_root()
+        parent = tmp_path / "ro"
+        parent.mkdir()
+        parent.chmod(0o555)
+        _chmod_back(request, parent)
+        reports = parent / "reports"
+        ckpt = tmp_path / "checkpoints"
+        before = _tree(tmp_path)
+        capfd.readouterr()
+
+        code = _main(
+            [
+                "run",
+                str(VULNERABLE_DIFF),
+                "--thread",
+                "pr42-f6a7b8c9",
+                "--checkpoint-dir",
+                str(ckpt),
+                "--reports-dir",
+                str(reports),
+            ]
+        )
+
+        err = capfd.readouterr().err
+        assert code == 1, err
+        assert err == f"review: cannot write to reports dir: {reports}\n"
+        assert _tree(tmp_path) == before
+
+    def test_D_I5_12_recovery_with_readonly_database(
+        self, tmp_path: Path, capfd, request, monkeypatch
+    ):
+        _skip_if_root()
+        t = _Thread(tmp_path, "pr42-a7b8c9d0")
+        _decided_without_evidence(t, monkeypatch)
+        t.db.chmod(0o444)
+        _chmod_back(request, t.db)
+        capfd.readouterr()
+
+        code = _resume_main(t, "--approve")
+
+        err = capfd.readouterr().err
+        assert code == 0, err
+        assert f"review: evidence recovered for thread {t.id}" in err
+        assert len(_decisions(t)) == 1
+
+    def test_D_I5_32_recovery_with_readonly_checkpoint_dir(
+        self, tmp_path: Path, capfd, request, monkeypatch
+    ):
+        _skip_if_root()
+        t = _Thread(tmp_path, "pr42-b8c9d0e1")
+        _decided_without_evidence(t, monkeypatch)
+        reports_before = _tree(t.reports)
+        jsonl = t.jsonl.read_bytes()
+        md = t.md.read_bytes()
+        t.ckpt.chmod(0o555)
+        _chmod_back(request, t.ckpt)
+        capfd.readouterr()
+
+        code = _resume_main(t, "--approve")
+
+        err = capfd.readouterr().err
+        assert code == 1, err
+        assert err.startswith(f"review: cannot use checkpoint {t.db}: "), err
+        assert "Traceback" not in err
+        assert _tree(t.reports) == reports_before
+        assert t.jsonl.read_bytes() == jsonl and t.md.read_bytes() == md
+
+    def test_D_I5_13_open_saver_converts_only_sqlite_errors(self, tmp_path: Path):
+        import sqlite3
+
+        from review_graph.cli import open_saver
+
+        db = tmp_path / "checkpoints.db"
+        conns = []
+
+        with pytest.raises(ValueError) as exc:
+            with open_saver(str(db)) as saver:
+                conns.append(saver.conn)
+                raise ValueError("x")
+        assert str(exc.value) == "x"
+
+        with pytest.raises(ValueError) as exc:
+            with open_saver(str(db)) as saver:
+                conns.append(saver.conn)
+                raise sqlite3.OperationalError("boom")
+        assert str(exc.value) == f"cannot use checkpoint {db}: boom"
+        assert exc.value.__cause__ is None and exc.value.__suppress_context__
+
+        for conn in conns:
+            with pytest.raises(sqlite3.ProgrammingError):
+                conn.execute("select 1")
+
+    def test_D_I5_14_dir_usable(self, tmp_path: Path, request):
+        """Função escolhida: `dir_usable(path: Path) -> bool`, em `cli.py`."""
+        from review_graph.cli import dir_usable
+
+        _skip_if_root()
+        ok = tmp_path / "ok"
+        ok.mkdir()
+        ro = tmp_path / "ro"
+        ro.mkdir()
+        ro.chmod(0o555)
+        _chmod_back(request, ro)
+        a_file = tmp_path / "file"
+        a_file.write_text("x")
+        before = _tree(tmp_path)
+
+        assert dir_usable(ok) is True
+        assert dir_usable(ro) is False
+        assert dir_usable(ok / "new" / "deeper") is True
+        assert dir_usable(ro / "new") is False
+        assert dir_usable(a_file) is False
+        assert dir_usable(a_file / "child") is False
+        assert _tree(tmp_path) == before
+
+
+def _rewrite_jsonl(t: "_Thread", edit) -> None:
+    """Rewrite the node lines of the thread's .jsonl through ``edit(line, event) -> line``."""
+    lines = t.jsonl.read_text().splitlines()
+    out = [edit(line, json.loads(line)) for line in lines]
+    t.jsonl.write_text("".join(f"{line}\n" for line in out if line is not None))
+
+
+class TestI5IncompleteTelemetry:
+    """D-I5-24 a D-I5-31: o resume recusa a thread com telemetria incompleta (I5.6, ADR-021)."""
+
+    def _assert_refused(self, t: "_Thread", capfd) -> None:
+        from review_graph.cli import thread_status
+
+        jsonl = t.jsonl.read_bytes() if t.jsonl.exists() else None
+        capfd.readouterr()
+
+        code = _resume_main(t, "--approve")
+
+        err = capfd.readouterr().err
+        assert code == 1, err
+        assert err == f"review: thread {t.id} has incomplete telemetry; use a new thread\n"
+        assert not t.md.exists()
+        assert (t.jsonl.read_bytes() if t.jsonl.exists() else None) == jsonl
+        assert thread_status(t.id, str(t.ckpt)) == "waiting"
+
+    def test_D_I5_24_missing_node_line_is_refused(self, tmp_path: Path, capfd):
+        t = _Thread(tmp_path, "pr45-a1b2c3d4")
+        t.run()
+        _rewrite_jsonl(t, lambda line, e: None if e.get("node") == "security" else line)
+        self._assert_refused(t, capfd)
+
+    def test_D_I5_25_missing_jsonl_is_refused(self, tmp_path: Path, capfd):
+        t = _Thread(tmp_path, "pr45-b2c3d4e5")
+        t.run()
+        t.jsonl.unlink()
+        self._assert_refused(t, capfd)
+
+    def test_D_I5_26_cut_node_line_counts_as_missing(self, tmp_path: Path, capfd):
+        t = _Thread(tmp_path, "pr45-c3d4e5f6")
+        t.run()
+        _rewrite_jsonl(
+            t, lambda line, e: line[: len(line) // 2] if e.get("node") == "security" else line
+        )
+        self._assert_refused(t, capfd)
+
+    def test_D_I5_27_run_without_model_still_resumes(self, tmp_path: Path, capfd):
+        t = _Thread(tmp_path, "pr45-d4e5f6a7")
+        assert _run_main(t) == 0
+        assert not t.jsonl.exists()
+
+        assert _main(["resume", t.id, "--approve", *t.dirs()]) == 0
+
+        assert [e["event"] for e in t.events()] == ["human_decision"]
+
+    def test_D_I5_28_trailing_invalid_line_is_ignored(self, tmp_path: Path, capfd):
+        t = _Thread(tmp_path, "pr45-e5f6a7b8")
+        t.run()
+        with t.jsonl.open("a") as f:
+            f.write('{"cut": \n')
+
+        assert _resume_main(t, "--approve") == 0
+
+    def test_D_I5_29_node_lines_without_event_key(self, tmp_path: Path, capfd):
+        t = _Thread(tmp_path, "pr45-f6a7b8c9")
+        t.run()
+        _rewrite_jsonl(t, lambda line, e: json.dumps({k: v for k, v in e.items() if k != "event"}))
+        assert all("event" not in e for e in t.events())
+
+        assert _resume_main(t, "--approve") == 0
+
+    def test_D_I5_30_decided_thread_recovers_without_node_lines(
+        self, tmp_path: Path, capfd, monkeypatch
+    ):
+        t = _Thread(tmp_path, "pr45-a7b8c9d0")
+        _decided_without_evidence(t, monkeypatch)
+        t.jsonl.unlink()
+        capfd.readouterr()
+
+        assert _resume_main(t, "--approve") == 0
+
+        assert f"review: evidence recovered for thread {t.id}" in capfd.readouterr().err
+        assert len(_decisions(t)) == 1
+
+    def test_D_I5_31_show_does_not_check_telemetry(self, tmp_path: Path, capfd):
+        t = _Thread(tmp_path, "pr45-b8c9d0e1")
+        t.run()
+        _rewrite_jsonl(t, lambda line, e: None if e.get("node") == "security" else line)
+        capfd.readouterr()
+
+        assert _main(["show", t.id, "--checkpoint-dir", str(t.ckpt)]) == 0
+
+    def test_unhashable_node_value_is_ignored(self, tmp_path: Path, capfd):
+        """Além da especificação (I5.6): uma linha válida com `node` não hashável não
+        derruba o resume com traceback; ela só não conta como linha de nó."""
+        t = _Thread(tmp_path, "pr45-c9d0e1f2")
+        t.run()
+        with t.jsonl.open("a") as f:
+            f.write('{"node": []}\n{"event": "node", "node": {"a": 1}}\n')
+        capfd.readouterr()
+
+        assert _resume_main(t, "--approve") == 0

@@ -1,2 +1,3 @@
 - [I3 integração com o PA](project_i3_integracao_pa.md) — lições da I3: rótulo em andamento, recusa da ADR-012, épico num PR só
 - [Épico I4](project_i4_epico.md) — eventos por issue, errlog do stdio_client e capfd, conftest fora do tmp_path, ordem do desenho
+- [Épico I5](project_i5_epico.md) — dir_usable, telemetry_complete, classe do escape fixada pela ADR-019, chmod nos testes

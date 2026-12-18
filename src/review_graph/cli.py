@@ -6,9 +6,9 @@ import argparse
 import json
 import os
 import re
+import secrets
 import sqlite3
 import sys
-import tempfile
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
@@ -221,13 +221,20 @@ def open_saver(db: str) -> Iterator[SqliteSaver]:
     """Open the checkpoint saver with the explicit msgpack allowlist (ADR-011).
 
     The single opening point of the checkpoint; the connection is closed on failure too.
+    Every ``sqlite3.Error``, from the connect or from the body of the ``with``, becomes
+    ``ValueError("cannot use checkpoint <db>: ...")`` (ADR-018); other exceptions pass.
     Every new type stored in the graph state must enter ``ALLOWED_MSGPACK_MODULES``.
     """
-    conn = sqlite3.connect(db, check_same_thread=False)
+    try:
+        conn = sqlite3.connect(db, check_same_thread=False)
+    except sqlite3.Error as exc:
+        raise ValueError(f"cannot use checkpoint {db}: {exc}") from None
     try:
         yield SqliteSaver(
             conn, serde=JsonPlusSerializer(allowed_msgpack_modules=ALLOWED_MSGPACK_MODULES)
         )
+    except sqlite3.Error as exc:
+        raise ValueError(f"cannot use checkpoint {db}: {exc}") from None
     finally:
         conn.close()
 
@@ -250,6 +257,24 @@ def evidence_status(thread_id: str, reports_path: Path) -> EvidenceStatus:
             return "verdict"
         return "nodes"
     return "nodes" if md.exists() else "none"
+
+
+def telemetry_complete(thread_id: str, reports_path: Path, metrics: dict) -> bool:
+    """Whether every model node in ``metrics`` has a valid node line in the ``.jsonl``
+    (I5.6, ADR-021), without creating anything.
+
+    A node line has ``event`` equal to ``"node"`` or missing (before schema 1, as in
+    ``stats``); invalid lines are ignored. An ``OSError`` opening the file propagates.
+    """
+    required = {node for node in MODEL_NODES if node in metrics}
+    if not required:
+        return True
+    jsonl = reports_path / f"{thread_id}.jsonl"
+    if not jsonl.exists():
+        return False
+    events, _ignored = read_events(jsonl)
+    node_events = [e for e in events if e.get("event", "node") == "node"]
+    return all(any(e.get("node") == node for e in node_events) for node in required)
 
 
 def thread_state(thread_id: str, checkpoint_dir: str | None) -> tuple[ThreadStatus, dict]:
@@ -281,6 +306,18 @@ def thread_status(thread_id: str, checkpoint_dir: str | None) -> ThreadStatus:
     return thread_state(thread_id, checkpoint_dir)[0]
 
 
+def dir_usable(path: Path) -> bool:
+    """Whether ``path`` can be used as a dir, without creating anything (ADR-018).
+
+    An existing path must be a dir with write and search permission; a missing one needs
+    its nearest existing ancestor to be such a dir.
+    """
+    for candidate in (path, *path.parents):
+        if candidate.exists():
+            return candidate.is_dir() and os.access(candidate, os.W_OK | os.X_OK)
+    return False
+
+
 def ensure_writable_reports_dir(reports_path: Path) -> None:
     """Create the reports dir and check that it can be written to (I4.1, step 5)."""
     try:
@@ -294,24 +331,19 @@ def ensure_writable_reports_dir(reports_path: Path) -> None:
 def write_report_file(reports_path: Path, thread_id: str, report: str) -> None:
     """Write ``<thread>.md`` through a temporary file in the same dir and ``os.replace``.
 
-    The temporary is removed if the write or the replace fails, so no partial ``.md``
-    and no ``.<thread>.md.*.tmp`` is left behind.
+    The temporary is created with ``0o666`` so the ``.md`` gets the process umask, like
+    the ``.jsonl`` (ADR-017), without touching the umask. It is removed if the write or
+    the replace fails, so no partial ``.md`` and no ``.<thread>.md.*.tmp`` is left behind.
     """
-    tmp = tempfile.NamedTemporaryFile(
-        "w",
-        encoding="utf-8",
-        dir=reports_path,
-        prefix=f".{thread_id}.md.",
-        suffix=".tmp",
-        delete=False,
-    )
+    tmp = reports_path / f".{thread_id}.md.{secrets.token_hex(8)}.tmp"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666)
     try:
-        with tmp:
-            tmp.write(report)
-        os.replace(tmp.name, reports_path / f"{thread_id}.md")
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(report)
+        os.replace(tmp, reports_path / f"{thread_id}.md")
     finally:
-        if os.path.lexists(tmp.name):
-            os.unlink(tmp.name)
+        if os.path.lexists(tmp):
+            os.unlink(tmp)
 
 
 def write_evidence(
@@ -393,6 +425,10 @@ def run_command(
         raise ValueError(f"unknown thread: {thread_id}")
     elif status == "incomplete" or evidence == "verdict":
         raise ValueError(f"thread {thread_id} is not waiting at human_gate")
+    elif status == "waiting" and not telemetry_complete(
+        thread_id, reports_path, values.get("metrics", {})
+    ):
+        raise ValueError(f"thread {thread_id} has incomplete telemetry; use a new thread")
     elif status == "decided":
         # The decision is already final in the checkpoint; only its evidence is missing
         # (ADR-013). It is recorded only for the same decision.
@@ -410,6 +446,13 @@ def run_command(
         if not diff_path:
             raise ValueError("diff_path is required for initial run")
         diff_content = read_diff(diff_path)
+
+    # Both dirs are checked before either is created (I5.3, ADR-018).
+    if not dir_usable(reports_path):
+        raise ValueError(f"cannot write to reports dir: {reports_path}")
+    checkpoint_path_dir = checkpoint_db_path(checkpoint_dir).parent
+    if not dir_usable(checkpoint_path_dir):
+        raise ValueError(f"cannot write to checkpoint dir: {checkpoint_path_dir}")
 
     ensure_writable_reports_dir(reports_path)
 
@@ -486,12 +529,23 @@ def show_command(thread_id: str, checkpoint_dir: str | None) -> str:
     return escape_control_chars(report)
 
 
-SHOW_CONTROL_CHARS = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
+# Explicit class, without unicodedata, so 3.12 and 3.13 agree (ADR-019): C0 but \n and
+# \t, DEL and C1, soft hyphen, Arabic letter mark, zero-width and direction marks,
+# line/paragraph separators and bidi embeddings, invisible operators, bidi isolates, BOM.
+SHOW_CONTROL_CHARS = re.compile(
+    r"[\x00-\x08\x0b-\x1f\x7f-\x9f\u00ad\u061c\u200b-\u200f\u2028-\u202e"
+    r"\u2060-\u2064\u2066-\u2069\ufeff]"
+)
+
+
+def _escape_char(match: re.Match[str]) -> str:
+    code = ord(match.group())
+    return f"\\x{code:02x}" if code <= 0xFF else f"\\u{code:04x}"
 
 
 def escape_control_chars(text: str) -> str:
-    """U+0000-U+001F (but ``\\n`` and ``\\t``), U+007F and U+0080-U+009F as ``\\xNN``."""
-    return SHOW_CONTROL_CHARS.sub(lambda m: f"\\x{ord(m.group()):02x}", text)
+    """Escape the ``SHOW_CONTROL_CHARS`` class: ``\\xNN`` up to U+00FF, ``\\uNNNN`` above."""
+    return SHOW_CONTROL_CHARS.sub(_escape_char, text)
 
 
 def load_checkpoint(thread_id: str, checkpoint_dir: str) -> dict[str, Any] | None:
