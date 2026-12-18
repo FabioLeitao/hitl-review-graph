@@ -1366,6 +1366,7 @@ class TestI4Recovery:
         assert sorted(p.name for p in t.reports.iterdir()) == [f"{t.id}.jsonl", f"{t.id}.md"]
 
     def test_D_I4_3_same_resume_recovers_the_evidence(self, tmp_path: Path, capfd):
+        """D-I5-23 [guarda]: o `.md` recuperado continua igual ao `render_report`."""
         t = _Thread(tmp_path, "pr25-c3d4e5f6")
         t.run()
         t.md.mkdir()
@@ -1564,6 +1565,7 @@ class TestI4Show:
     """D-I4-28 a D-I4-30 e a parte do show do D-I4-31: `review show` (I4.10)."""
 
     def test_D_I4_28_show_prints_the_report_the_approve_writes(self, tmp_path: Path, capfd):
+        """D-I5-23 [guarda]: o `show` continua igual ao `.md` mais `\\n`."""
         from review_graph.report import render_report
 
         t = _Thread(tmp_path, "pr34-a1b2c3d4")
@@ -2133,3 +2135,14 @@ class TestI5IncompleteTelemetry:
         capfd.readouterr()
 
         assert _main(["show", t.id, "--checkpoint-dir", str(t.ckpt)]) == 0
+
+    def test_unhashable_node_value_is_ignored(self, tmp_path: Path, capfd):
+        """Além da especificação (I5.6): uma linha válida com `node` não hashável não
+        derruba o resume com traceback; ela só não conta como linha de nó."""
+        t = _Thread(tmp_path, "pr45-c9d0e1f2")
+        t.run()
+        with t.jsonl.open("a") as f:
+            f.write('{"node": []}\n{"event": "node", "node": {"a": 1}}\n')
+        capfd.readouterr()
+
+        assert _resume_main(t, "--approve") == 0
