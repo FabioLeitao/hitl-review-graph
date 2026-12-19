@@ -273,7 +273,6 @@ def _header_lines(text: str) -> list[str]:
     return headers
 
 
-@pending
 @pytest.mark.parametrize("newline", ["\n", "\r\n", "\r"], ids=["lf", "crlf", "cr"])
 def test_A_I6_6_newline_in_claim_keeps_the_report_structure(
     ws: Workspace, tmp_path: Path, newline: str
