@@ -161,3 +161,53 @@ def _fenced_body(text: str) -> str:
 )
 def test_D_I5_21_no_evidence_line_closes_the_fence(evidence: str):
     assert _fenced_body(_entry(evidence)) == evidence
+
+
+# ---------------------------------------------------------------- I6.4 (ADR-025)
+
+NEWLINES = pytest.mark.parametrize("newline", ["\n", "\r\n", "\r"], ids=["lf", "crlf", "cr"])
+
+
+def _title_lines(text: str) -> list[str]:
+    return [line for line in text.split("\n") if line.startswith("#")]
+
+
+def _assert_one_title(newline: str) -> None:
+    text = render_report([_f(14, "critical", f"a{newline}# Header")], DIFF, {}, {})
+
+    assert _title_lines(text) == ["# Code Review Report", "## CRITICAL: a # Header"]
+    assert "\r" not in text
+
+
+def test_D_I6_11_newline_in_claim_becomes_a_space():
+    _assert_one_title("\n")
+
+
+@pytest.mark.parametrize("newline", ["\r\n", "\r"], ids=["crlf", "cr"])
+def test_D_I6_12_crlf_and_cr_in_claim_become_a_space(newline: str):
+    _assert_one_title(newline)
+
+
+def test_D_I6_13_carriage_return_in_file_becomes_a_space():
+    # Only "\r" can reach here: the Diff splits on "\n", so such a file is never grounded.
+    diff = Diff(
+        "diff --git a/x\r# Header b/x\r# Header\n--- a/x\r# Header\n+++ b/x\r# Header\n"
+        "@@ -0,0 +1,1 @@\n+value = 1\n"
+    )
+    finding = Finding(
+        file="x\r# Header", line=1, severity="high", claim="c", evidence="value = 1"
+    )
+
+    text = render_report([finding], diff, {}, {})
+
+    assert "## HIGH: c\n" in text, "preparação: o achado não ficou ancorado"
+    assert "\nFile: x # Header:1\n" in text
+    assert "\r" not in text
+
+
+def test_D_I6_14_without_newlines_claim_and_file_are_unchanged():
+    claim = "uses # and  two spaces \u2028 kept "
+
+    text = render_report([_f(14, "critical", claim)], DIFF, {}, {})
+
+    assert f"## CRITICAL: {claim}\nFile: src/auth.py:14\n" in text
