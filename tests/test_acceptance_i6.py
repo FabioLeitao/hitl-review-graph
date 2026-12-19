@@ -94,11 +94,11 @@ def cli(args: list[str], raw_newlines: bool = False) -> subprocess.CompletedProc
         check=False,
         timeout=120,
     )
-    res.stdout = res.stdout.decode("utf-8")
-    res.stderr = res.stderr.decode("utf-8")
+    stdout = res.stdout.decode("utf-8")
     if not raw_newlines:
-        res.stdout = res.stdout.replace("\r\n", "\n").replace("\r", "\n")
-    return res
+        stdout = stdout.replace("\r\n", "\n").replace("\r", "\n")
+    stderr = res.stderr.decode("utf-8")
+    return subprocess.CompletedProcess(res.args, res.returncode, stdout, stderr)
 
 
 def show_res(res: subprocess.CompletedProcess) -> str:
