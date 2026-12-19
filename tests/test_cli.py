@@ -2216,3 +2216,60 @@ class TestI6ReportsDirInRefusal:
         assert _resume_main(t, "--reject") == 0
 
         assert [e["decision"] for e in _decisions(t)] == ["reject"]
+
+
+INVISIBLE = ROOT / "tests" / "acceptance_data" / "fake_model_invisible.json"
+
+
+class TestI6ShowEscape:
+    """D-I6-7 a D-I6-10: classe de escape ampliada (I6.3, ADR-024)."""
+
+    @pytest.mark.parametrize(
+        ("char", "escaped"),
+        [
+            ("\U000e0000", "\\U000e0000"),
+            ("\U000e0001", "\\U000e0001"),
+            ("\U000e007f", "\\U000e007f"),
+            ("\ufff9", "\\ufff9"),
+            ("\ufffa", "\\ufffa"),
+            ("\ufffb", "\\ufffb"),
+            ("\u180e", "\\u180e"),
+            ("\u034f", "\\u034f"),
+            ("\u115f", "\\u115f"),
+            ("\u1160", "\\u1160"),
+            ("\u3164", "\\u3164"),
+            ("\uffa0", "\\uffa0"),
+        ],
+    )
+    def test_D_I6_7_new_invisibles_are_escaped(self, char: str, escaped: str):
+        from review_graph.cli import escape_control_chars
+
+        assert escape_control_chars(char) == escaped
+
+    def test_D_I6_8_rlo_newline_and_tab_as_today(self):
+        from review_graph.cli import escape_control_chars
+
+        assert escape_control_chars("\u202e") == "\\u202e"
+        assert escape_control_chars("a\nb\tc") == "a\nb\tc"
+
+    @pytest.mark.parametrize(
+        "char",
+        ["\ufffc", "\u180d", "\u034e", "\u115e", "\u3163", "\uff9f", "\U000dffff", "\U000e0080"],
+    )
+    def test_D_I6_9_neighbours_pass_unchanged(self, char: str):
+        from review_graph.cli import escape_control_chars
+
+        assert escape_control_chars(char) == char
+
+    def test_D_I6_10_show_escapes_tag_block_md_stays_raw(self, tmp_path: Path, capfd):
+        t = _Thread(tmp_path, "pr52-a1b2c3d4")
+        assert _run_main(t, "--model", f"fake://{INVISIBLE}") == 0
+        capfd.readouterr()
+
+        assert _main(["show", t.id, "--checkpoint-dir", str(t.ckpt)]) == 0
+        out = capfd.readouterr().out
+        assert "\\U000e0001" in out
+        assert "\U000e0001" not in out
+
+        assert _main(["resume", t.id, "--approve", *t.dirs()]) == 0
+        assert "\U000e0001" in t.md.read_text(encoding="utf-8")
