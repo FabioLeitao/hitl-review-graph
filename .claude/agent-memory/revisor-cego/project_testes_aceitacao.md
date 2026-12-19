@@ -15,6 +15,8 @@ metadata:
 - Asserção de "sem texto de evidência no `.jsonl`" só vale num cenário com descarte (`dropped_findings`); no quickstart nada é descartado.
 - Em teste pendente, procure `assert` em helper de preparação (`report()`, `returncode == 0` de perna que já funciona no `main`): vira `xfail` silencioso.
 - Testes de recusa (saída 1 + mensagem) costumam não conferir que nada foi gravado: bytes do `.jsonl`/`.md` e pastas não recriadas. O README promete "exit 1 → nothing is written"; cobre isso.
+- O `cli()` dos testes usa `text=True`: as quebras universais traduzem `\r` no stdout, então `"\r" not in res.stdout` nunca falha. Só vale nos bytes (`.md` por `read_bytes`).
+- Confira o vermelho do `-q` do CI pelo padrão de `x`/`.` na ordem de coleta (ex.: `xx.xx.xxx`), nos dois jobs (3.12 e 3.13).
 
 **Why:** padrões vistos nas revisões cegas dos PRs #12 e #20 (2026-12-07/08) e #46 (2026-12-08).
 **How to apply:** em todo PR de testes do QA ou PR que mexa em testes de aceitação.
