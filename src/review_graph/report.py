@@ -8,6 +8,13 @@ from review_graph.state import Diff, Finding, keep_grounded
 
 SEVERITY_ORDER = {"low": 0, "medium": 1, "high": 2, "critical": 3}
 BACKTICK_RUN = re.compile(r"`+")
+# Not splitlines: U+2028 must reach the escape of ``show`` (ADR-019).
+LINE_BREAK = re.compile(r"\r\n|\r|\n")
+
+
+def one_line(text: str) -> str:
+    """Model text for a title or field line: each line break becomes a space (ADR-025)."""
+    return LINE_BREAK.sub(" ", text)
 
 
 def evidence_fence(evidence: str) -> str:
@@ -35,8 +42,8 @@ def render_report(
         for (file, line, evidence), group in groups.items():
             top = max(SEVERITY_ORDER[f.severity] for f in group)
             chosen = next(f for f in group if SEVERITY_ORDER[f.severity] == top)
-            report_lines.append(f"## {chosen.severity.upper()}: {chosen.claim}")
-            report_lines.append(f"File: {file}:{line}")
+            report_lines.append(f"## {chosen.severity.upper()}: {one_line(chosen.claim)}")
+            report_lines.append(f"File: {one_line(file)}:{line}")
             if len(group) > 1:
                 report_lines.append(f"Reported: {len(group)} times")
             fence = evidence_fence(evidence)

@@ -66,6 +66,12 @@ e o projeto usa [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   válido (ADR-020, I5.5).
 - O `show` escapa também os controles de bidi e os invisíveis, com `\uNNNN` acima de
   U+00FF (ADR-019, I5.4).
+- O `show` escapa também o bloco de tags, as âncoras de anotação interlinear, U+180E,
+  U+034F e os preenchedores Hangul, com `\UNNNNNNNN` acima de U+FFFF (ADR-024, I6.3).
+- A recusa por telemetria incompleta cita o `--reports-dir` procurado (ADR-023, I6.1).
+- Quebra de linha em `claim` ou `file` vira espaço no relatório (ADR-025, I6.4).
+- Um symlink pendente como pasta de checkpoint ou de relatórios é recusado antes de
+  criar qualquer coisa (ADR-022, I6.1).
 - A thread de uso único remete à recuperação no README (I5.2).
 
 ## [0.1.0] - 2026-12-07

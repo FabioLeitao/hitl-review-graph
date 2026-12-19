@@ -2065,7 +2065,10 @@ class TestI5IncompleteTelemetry:
 
         err = capfd.readouterr().err
         assert code == 1, err
-        assert err == f"review: thread {t.id} has incomplete telemetry; use a new thread\n"
+        assert err == (
+            f"review: thread {t.id} has incomplete telemetry; use a new thread "
+            f"(reports dir: {t.reports})\n"
+        )
         assert not t.md.exists()
         assert (t.jsonl.read_bytes() if t.jsonl.exists() else None) == jsonl
         assert thread_status(t.id, str(t.ckpt)) == "waiting"
@@ -2146,3 +2149,127 @@ class TestI5IncompleteTelemetry:
         capfd.readouterr()
 
         assert _resume_main(t, "--approve") == 0
+
+
+class TestI6DirUsable:
+    """D-I6-1: um symlink pendente não é uma pasta usável."""
+
+    def test_D_I6_1_dangling_symlink_is_not_usable(self, tmp_path: Path):
+        from review_graph.cli import dir_usable
+
+        link = tmp_path / "dangling"
+        link.symlink_to(tmp_path / "missing-target")
+        real = tmp_path / "real"
+        real.mkdir()
+        before = _tree(tmp_path)
+
+        assert dir_usable(link) is False
+        assert dir_usable(link / "child") is False
+        assert dir_usable(real) is True
+        assert _tree(tmp_path) == before
+
+
+class TestI6ReportsDirInRefusal:
+    """D-I6-2, D-I6-3, D-I6-5 e D-I6-6: a recusa cita o --reports-dir (I6.1b, ADR-023) e
+    vale também com --reject (I6.2)."""
+
+    @pytest.mark.parametrize("flag", ["--approve", "--reject"], ids=["D_I6_2", "D_I6_3"])
+    def test_D_I6_2_and_3_missing_reports_dir_is_named(self, tmp_path: Path, capfd, flag):
+        t = _Thread(tmp_path, "pr55-a1b2c3d4")
+        t.run()
+        other = tmp_path / "other-reports"
+        capfd.readouterr()
+
+        code = _main(
+            ["resume", t.id, flag, "--checkpoint-dir", str(t.ckpt), "--reports-dir", str(other)]
+        )
+
+        err = capfd.readouterr().err
+        assert code == 1, err
+        assert f"(reports dir: {other})" in err
+
+    def test_D_I6_5_reject_with_incomplete_telemetry_is_refused(self, tmp_path: Path, capfd):
+        from review_graph.cli import thread_status
+
+        t = _Thread(tmp_path, "pr56-b2c3d4e5")
+        t.run()
+        _rewrite_jsonl(t, lambda line, e: None if e.get("node") == "security" else line)
+        jsonl = t.jsonl.read_bytes()
+        capfd.readouterr()
+
+        code = _resume_main(t, "--reject")
+
+        err = capfd.readouterr().err
+        assert code == 1, err
+        assert (
+            f"review: thread {t.id} has incomplete telemetry; use a new thread "
+            f"(reports dir: {t.reports})" in err
+        )
+        assert thread_status(t.id, str(t.ckpt)) == "waiting"
+        assert t.jsonl.read_bytes() == jsonl
+        assert not t.md.exists()
+
+    def test_D_I6_6_reject_with_complete_telemetry_is_recorded(self, tmp_path: Path):
+        t = _Thread(tmp_path, "pr56-c3d4e5f6")
+        t.run()
+
+        assert _resume_main(t, "--reject") == 0
+
+        assert [e["decision"] for e in _decisions(t)] == ["reject"]
+
+
+INVISIBLE = ROOT / "tests" / "acceptance_data" / "fake_model_invisible.json"
+
+
+class TestI6ShowEscape:
+    """D-I6-7 a D-I6-10: classe de escape ampliada (I6.3, ADR-024)."""
+
+    @pytest.mark.parametrize(
+        ("char", "escaped"),
+        [
+            ("\U000e0000", "\\U000e0000"),
+            ("\U000e0001", "\\U000e0001"),
+            ("\U000e007f", "\\U000e007f"),
+            ("\ufff9", "\\ufff9"),
+            ("\ufffa", "\\ufffa"),
+            ("\ufffb", "\\ufffb"),
+            ("\u180e", "\\u180e"),
+            ("\u034f", "\\u034f"),
+            ("\u115f", "\\u115f"),
+            ("\u1160", "\\u1160"),
+            ("\u3164", "\\u3164"),
+            ("\uffa0", "\\uffa0"),
+        ],
+    )
+    def test_D_I6_7_new_invisibles_are_escaped(self, char: str, escaped: str):
+        from review_graph.cli import escape_control_chars
+
+        assert escape_control_chars(char) == escaped
+
+    def test_D_I6_8_rlo_newline_and_tab_as_today(self):
+        from review_graph.cli import escape_control_chars
+
+        assert escape_control_chars("\u202e") == "\\u202e"
+        assert escape_control_chars("a\nb\tc") == "a\nb\tc"
+
+    @pytest.mark.parametrize(
+        "char",
+        ["\ufffc", "\u180d", "\u034e", "\u115e", "\u3163", "\uff9f", "\U000dffff", "\U000e0080"],
+    )
+    def test_D_I6_9_neighbours_pass_unchanged(self, char: str):
+        from review_graph.cli import escape_control_chars
+
+        assert escape_control_chars(char) == char
+
+    def test_D_I6_10_show_escapes_tag_block_md_stays_raw(self, tmp_path: Path, capfd):
+        t = _Thread(tmp_path, "pr52-a1b2c3d4")
+        assert _run_main(t, "--model", f"fake://{INVISIBLE}") == 0
+        capfd.readouterr()
+
+        assert _main(["show", t.id, "--checkpoint-dir", str(t.ckpt)]) == 0
+        out = capfd.readouterr().out
+        assert "\\U000e0001" in out
+        assert "\U000e0001" not in out
+
+        assert _main(["resume", t.id, "--approve", *t.dirs()]) == 0
+        assert "\U000e0001" in t.md.read_text(encoding="utf-8")

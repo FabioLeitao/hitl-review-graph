@@ -134,7 +134,6 @@ def ws(tmp_path: Path) -> Workspace:
 # ------------------------------------------------------------------ I6.1 (#55)
 
 
-@pending
 def test_A_I6_1_dangling_checkpoint_dir_creates_nothing(tmp_path: Path):
     """A-I6-1 (I6.1a, #55): with --checkpoint-dir a dangling symlink, run exits 1 with
     `cannot write to checkpoint dir`, and neither the reports dir nor the target of the
@@ -152,7 +151,6 @@ def test_A_I6_1_dangling_checkpoint_dir_creates_nothing(tmp_path: Path):
     assert not target.exists()
 
 
-@pending
 def test_A_I6_2_refusal_names_the_reports_dir_searched(ws: Workspace):
     """A-I6-2 (I6.1b, #55): resume --approve with a --reports-dir that does not exist (so
     the telemetry there is incomplete) names that dir in the refusal."""
@@ -209,7 +207,6 @@ def test_A_I6_4_reject_with_incomplete_telemetry_is_refused_guard(ws: Workspace)
     assert again.returncode == 0, show_res(again)
 
 
-@pending
 def test_A_I6_4_reject_refusal_names_the_reports_dir(ws: Workspace):
     """A-I6-4 (I6.2 with I6.1b, #56): the refusal of resume --reject ends with
     `(reports dir: <dir>)`."""
@@ -236,7 +233,6 @@ def _shown(ws: Workspace, thread: str) -> str:
     return res.stdout
 
 
-@pending
 def test_A_I6_5_show_escapes_invisible_characters_md_stays_raw(ws: Workspace):
     """A-I6-5 (I6.3, #52): show prints `\\UNNNNNNNN` or `\\uNNNN` for each character added
     to the class and none of them raw; after the approve, the .md has them raw."""
@@ -277,7 +273,6 @@ def _header_lines(text: str) -> list[str]:
     return headers
 
 
-@pending
 @pytest.mark.parametrize("newline", ["\n", "\r\n", "\r"], ids=["lf", "crlf", "cr"])
 def test_A_I6_6_newline_in_claim_keeps_the_report_structure(
     ws: Workspace, tmp_path: Path, newline: str

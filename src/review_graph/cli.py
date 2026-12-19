@@ -313,7 +313,7 @@ def dir_usable(path: Path) -> bool:
     its nearest existing ancestor to be such a dir.
     """
     for candidate in (path, *path.parents):
-        if candidate.exists():
+        if os.path.lexists(candidate):  # a dangling symlink exists and is no dir
             return candidate.is_dir() and os.access(candidate, os.W_OK | os.X_OK)
     return False
 
@@ -428,7 +428,10 @@ def run_command(
     elif status == "waiting" and not telemetry_complete(
         thread_id, reports_path, values.get("metrics", {})
     ):
-        raise ValueError(f"thread {thread_id} has incomplete telemetry; use a new thread")
+        raise ValueError(
+            f"thread {thread_id} has incomplete telemetry; use a new thread "
+            f"(reports dir: {reports_path})"
+        )
     elif status == "decided":
         # The decision is already final in the checkpoint; only its evidence is missing
         # (ADR-013). It is recorded only for the same decision.
@@ -532,19 +535,25 @@ def show_command(thread_id: str, checkpoint_dir: str | None) -> str:
 # Explicit class, without unicodedata, so 3.12 and 3.13 agree (ADR-019): C0 but \n and
 # \t, DEL and C1, soft hyphen, Arabic letter mark, zero-width and direction marks,
 # line/paragraph separators and bidi embeddings, invisible operators, bidi isolates, BOM.
+# ADR-024 adds: tag block, interlinear annotation anchors, Mongolian vowel separator,
+# combining grapheme joiner and Hangul fillers.
 SHOW_CONTROL_CHARS = re.compile(
     r"[\x00-\x08\x0b-\x1f\x7f-\x9f\u00ad\u061c\u200b-\u200f\u2028-\u202e"
-    r"\u2060-\u2064\u2066-\u2069\ufeff]"
+    r"\u2060-\u2064\u2066-\u2069\ufeff"
+    r"\U000e0000-\U000e007f\ufff9-\ufffb\u180e\u034f\u115f\u1160\u3164\uffa0]"
 )
 
 
 def _escape_char(match: re.Match[str]) -> str:
     code = ord(match.group())
-    return f"\\x{code:02x}" if code <= 0xFF else f"\\u{code:04x}"
+    if code <= 0xFF:
+        return f"\\x{code:02x}"
+    return f"\\u{code:04x}" if code <= 0xFFFF else f"\\U{code:08x}"
 
 
 def escape_control_chars(text: str) -> str:
-    """Escape the ``SHOW_CONTROL_CHARS`` class: ``\\xNN`` up to U+00FF, ``\\uNNNN`` above."""
+    """Escape the ``SHOW_CONTROL_CHARS`` class: ``\\xNN`` up to U+00FF, ``\\uNNNN`` up to
+    U+FFFF, ``\\UNNNNNNNN`` above."""
     return SHOW_CONTROL_CHARS.sub(_escape_char, text)
 
 
