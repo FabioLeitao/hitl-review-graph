@@ -1,6 +1,6 @@
 {
   "responses": {
-    "reviewer": {"findings": [{"file": "src/auth.py", "line": 16, "severity": "high", "claim": "in \udb40\udc00 \udb40\udc01 \udb40\udc7f \ufff9 \ufffa \ufffb \u180e \u034f \u115f \u1160 \u3164 \uffa0 out \ufffc \u180d \u034e \u115e \u3163 \uff9f end", "evidence": "query = f\"SELECT * FROM users WHERE token = '{token}'\""}], "decision": "continue"},
+    "reviewer": {"findings": [{"file": "src/auth.py", "line": 16, "severity": "high", "claim": "in \udb40\udc00 \udb40\udc01 \udb40\udc7f \ufff9 \ufffa \ufffb \u180e \u034f \u115f \u1160 \u3164 \uffa0 out \ufffc \u180d \u034e \u115e \u3163 \uff9f \u180f \u0350 \u1161 \u3165 \uffa1 \udb40\udc80 end", "evidence": "query = f\"SELECT * FROM users WHERE token = '{token}'\""}], "decision": "continue"},
     "security": {"findings": [{"file": "src/auth.py", "line": 14, "severity": "critical", "claim": "Hardcoded secret key exposed", "evidence": "secret_key = \"sk-12345-hardcoded-secret\""}], "decision": "continue"},
     "adversarial": {"findings": [{"file": "src/auth.py", "line": 17, "severity": "medium", "claim": "Function returns result without validation", "evidence": "return execute_query(query)"}], "decision": "human_gate"}
   }

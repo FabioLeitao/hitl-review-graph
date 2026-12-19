@@ -55,8 +55,6 @@ README_LITERALS = (
 )
 STATS_HEADER = "node\tattempts\tlatency_ms\ttokens\tresult"
 
-pending = pytest.mark.xfail(strict=True, raises=AssertionError, reason="pendente: épico I4")
-
 
 def _env() -> dict[str, str]:
     run_env = os.environ.copy()
@@ -89,7 +87,7 @@ def review(args: list[str], extra_env: dict[str, str] | None = None) -> subproce
 
 
 def prep(result: subprocess.CompletedProcess, what: str) -> None:
-    """Preparation step of a pending test: a failure here is never an expected failure."""
+    """Preparation step: a failure here is never an expected failure."""
     if result.returncode != 0:
         pytest.fail(
             f"preparation step {what} failed ({result.returncode}):\n{result.stdout}\n{result.stderr}"
