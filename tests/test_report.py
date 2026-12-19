@@ -209,3 +209,16 @@ def test_D_I6_14_without_newlines_claim_and_file_are_unchanged():
     text = render_report([_f(14, "critical", claim)], DIFF, {}, {})
 
     assert f"## CRITICAL: {claim}\nFile: src/auth.py:14\n" in text
+
+
+def test_D_I6_14_without_newlines_file_with_hash_is_unchanged():
+    name = "src/a  # b.py"
+    diff = Diff(
+        f"diff --git a/{name} b/{name}\n--- a/{name}\n+++ b/{name}\n@@ -0,0 +1,1 @@\n+value = 1\n"
+    )
+    finding = Finding(file=name, line=1, severity="high", claim="c", evidence="value = 1")
+
+    text = render_report([finding], diff, {}, {})
+
+    assert "## HIGH: c\n" in text, "preparação: o achado não ficou ancorado"
+    assert f"\nFile: {name}:1\n" in text

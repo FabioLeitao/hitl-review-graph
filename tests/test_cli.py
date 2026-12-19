@@ -2187,6 +2187,7 @@ class TestI6ReportsDirInRefusal:
         err = capfd.readouterr().err
         assert code == 1, err
         assert f"(reports dir: {other})" in err
+        assert not other.exists()
 
     def test_D_I6_5_reject_with_incomplete_telemetry_is_refused(self, tmp_path: Path, capfd):
         from review_graph.cli import thread_status

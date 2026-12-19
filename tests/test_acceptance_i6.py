@@ -3,12 +3,10 @@
 Only the CLI, its stdout/stderr/exit code and the files of the reports and checkpoint
 dirs are used. No network: the provider is always `fake://`.
 
-The [novo] items are `pending` = xfail(strict=True, raises=AssertionError), and the dev
-removes the mark in the I6 PR, item by item. The two `_guard` tests pass on `main` and
-have no mark: the refusal with --reject (A-I6-4, without the reports dir suffix) and the
-characters next to the new ranges (A-I6-5). Preparation steps that already work on `main`
-fail with `pytest.fail` (via `prep`), never with AssertionError, so a broken setup is a
-hard failure and not an "expected failure" (docs/arquitetura.md, ADR-008).
+The two `_guard` tests pass on `main`: the refusal with --reject (A-I6-4, without the
+reports dir suffix) and the characters next to the new ranges (A-I6-5). Preparation steps
+that already work on `main` fail with `pytest.fail` (via `prep`), never with AssertionError,
+so a broken setup is a hard failure and not an "expected failure" (docs/arquitetura.md, ADR-008).
 """
 
 from __future__ import annotations
@@ -29,6 +27,8 @@ INVISIBLE_FIXTURE = FIXTURES_DIR / "fake_model_invisible.json"
 
 # The claim of fake_model_invisible.json (escapes only, never the raw characters here):
 # the characters that I6.3 adds to the class of `show`, then their neighbours outside it.
+# U+E0000 is expected escaped because ADR-024 takes the whole tag block; open question 1 of
+# docs/desenho/I6.md may still exclude it, and then it moves out of these two tuples.
 INVISIBLE_CHARS = (
     "\U000e0000",
     "\U000e0001",
@@ -57,26 +57,44 @@ INVISIBLE_ESCAPED = (
     "\\u3164",
     "\\uffa0",
 )
-NEIGHBOUR_CHARS = ("\ufffc", "\u180d", "\u034e", "\u115e", "\u3163", "\uff9f")
+# Below each new range (above, for U+FFF9-U+FFFB), then above each of the others.
+NEIGHBOUR_CHARS = (
+    "\ufffc",
+    "\u180d",
+    "\u034e",
+    "\u115e",
+    "\u3163",
+    "\uff9f",
+    "\u180f",
+    "\u0350",
+    "\u1161",
+    "\u3165",
+    "\uffa1",
+    "\U000e0080",
+)
 
-pending = pytest.mark.xfail(strict=True, raises=AssertionError, reason="pendente: épico I6")
 
+def cli(args: list[str], raw_newlines: bool = False) -> subprocess.CompletedProcess:
+    """The CLI in a subprocess, without any provider configuration from the machine.
 
-def cli(args: list[str]) -> subprocess.CompletedProcess:
-    """The CLI in a subprocess, without any provider configuration from the machine."""
+    With `raw_newlines`, stdout keeps its \r: text mode would translate it to \n.
+    """
     env = os.environ.copy()
     for var in ("REVIEW_API_KEY", "REVIEW_BASE_URL", "REVIEW_MODEL", "LANGGRAPH_STRICT_MSGPACK"):
         env.pop(var, None)
-    return subprocess.run(
+    res = subprocess.run(
         ["uv", "run", "python", "src/review_graph/cli.py", *args],
         capture_output=True,
-        text=True,
-        encoding="utf-8",
         cwd=ROOT,
         env=env,
         check=False,
         timeout=120,
     )
+    stdout = res.stdout.decode("utf-8")
+    if not raw_newlines:
+        stdout = stdout.replace("\r\n", "\n").replace("\r", "\n")
+    stderr = res.stderr.decode("utf-8")
+    return subprocess.CompletedProcess(res.args, res.returncode, stdout, stderr)
 
 
 def show_res(res: subprocess.CompletedProcess) -> str:
@@ -112,8 +130,9 @@ class Workspace:
         model = ["--model", f"fake://{QUICKSTART_FIXTURE}"]
         return cli(["resume", thread, f"--{decision}", *self.dirs(reports), *model])
 
-    def show(self, thread: str):
-        return cli(["show", thread, "--checkpoint-dir", str(self.ckpt)])
+    def show(self, thread: str, raw_newlines: bool = False):
+        args = ["show", thread, "--checkpoint-dir", str(self.ckpt)]
+        return cli(args, raw_newlines)
 
     def jsonl(self, thread: str) -> Path:
         return self.reports / f"{thread}.jsonl"
@@ -165,6 +184,7 @@ def test_A_I6_2_refusal_names_the_reports_dir_searched(ws: Workspace):
         f"review: thread {thread} has incomplete telemetry; use a new thread (reports dir: {other})"
     )
     assert expected in res.stderr, show_res(res)
+    assert not other.exists(), sorted(other.iterdir())
 
 
 # ------------------------------------------------------------------ I6.2 (#56)
@@ -288,7 +308,7 @@ def test_A_I6_6_newline_in_claim_keeps_the_report_structure(
     thread = "i64-a7b8c9d0"
 
     prep(ws.run(thread, fixture), "run")
-    shown = ws.show(thread)
+    shown = ws.show(thread, raw_newlines=True)
     prep(shown, "show")
     prep(ws.resume(thread), "resume --approve")
 
