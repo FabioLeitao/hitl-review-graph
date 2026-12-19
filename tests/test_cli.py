@@ -2065,7 +2065,10 @@ class TestI5IncompleteTelemetry:
 
         err = capfd.readouterr().err
         assert code == 1, err
-        assert err == f"review: thread {t.id} has incomplete telemetry; use a new thread\n"
+        assert err == (
+            f"review: thread {t.id} has incomplete telemetry; use a new thread "
+            f"(reports dir: {t.reports})\n"
+        )
         assert not t.md.exists()
         assert (t.jsonl.read_bytes() if t.jsonl.exists() else None) == jsonl
         assert thread_status(t.id, str(t.ckpt)) == "waiting"
@@ -2164,3 +2167,52 @@ class TestI6DirUsable:
         assert dir_usable(link / "child") is False
         assert dir_usable(real) is True
         assert _tree(tmp_path) == before
+
+
+class TestI6ReportsDirInRefusal:
+    """D-I6-2, D-I6-3, D-I6-5 e D-I6-6: a recusa cita o --reports-dir (I6.1b, ADR-023) e
+    vale também com --reject (I6.2)."""
+
+    @pytest.mark.parametrize("flag", ["--approve", "--reject"], ids=["D_I6_2", "D_I6_3"])
+    def test_D_I6_2_and_3_missing_reports_dir_is_named(self, tmp_path: Path, capfd, flag):
+        t = _Thread(tmp_path, "pr55-a1b2c3d4")
+        t.run()
+        other = tmp_path / "other-reports"
+        capfd.readouterr()
+
+        code = _main(
+            ["resume", t.id, flag, "--checkpoint-dir", str(t.ckpt), "--reports-dir", str(other)]
+        )
+
+        err = capfd.readouterr().err
+        assert code == 1, err
+        assert f"(reports dir: {other})" in err
+
+    def test_D_I6_5_reject_with_incomplete_telemetry_is_refused(self, tmp_path: Path, capfd):
+        from review_graph.cli import thread_status
+
+        t = _Thread(tmp_path, "pr56-b2c3d4e5")
+        t.run()
+        _rewrite_jsonl(t, lambda line, e: None if e.get("node") == "security" else line)
+        jsonl = t.jsonl.read_bytes()
+        capfd.readouterr()
+
+        code = _resume_main(t, "--reject")
+
+        err = capfd.readouterr().err
+        assert code == 1, err
+        assert (
+            f"review: thread {t.id} has incomplete telemetry; use a new thread "
+            f"(reports dir: {t.reports})" in err
+        )
+        assert thread_status(t.id, str(t.ckpt)) == "waiting"
+        assert t.jsonl.read_bytes() == jsonl
+        assert not t.md.exists()
+
+    def test_D_I6_6_reject_with_complete_telemetry_is_recorded(self, tmp_path: Path):
+        t = _Thread(tmp_path, "pr56-c3d4e5f6")
+        t.run()
+
+        assert _resume_main(t, "--reject") == 0
+
+        assert [e["decision"] for e in _decisions(t)] == ["reject"]
