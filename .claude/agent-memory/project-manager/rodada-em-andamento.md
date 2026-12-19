@@ -28,3 +28,5 @@ metadata:
 **Rodada 5 (fechada 2026-12-18, US$ 15,97). Vale sobre os "próximos passos" acima:** I5 entregue no PR #53 (44911ca), revisado (ressalvas, sem bloqueante), CI verde, sugestões com destino (#55, #56; #52). Falta só `gh pr merge 53 --merge` (modo automático barrou: pedir ao usuário), depois evento `merge` nas #40-#45, mesclar o #54 (memória do revisor) e commitar a memória do revisor-cego (project_impl_prs.md, sem commit no clone). Fila sem `docs/plano.md`: o fila.py falha neste projeto.
 
 **Pós-merge do I5 (2026-12-18):** o usuário mesclou o #53 (f39486c); #40-#45 fechadas, eventos `merge` registrados, memória do revisor-cego no main. Falta só o #54 (memória do revisor). Próximo: #55, #56, #52, #50, #47, #18, #8.
+
+**Rodada 6 (início 2026-12-18 ~22h):** épico I6 (#55, #56, #52, #47), desenho em docs/desenho/I6.md (OpenCode + correções do PM); PR #58 de testes revisado (ressalvas, 0ddb3d9, cyber inconclusivo), falta mesclar #58 e #59 (memória do revisor). Depois: implementar I6 (dev, Risco padrão). Follow-ups: #57, #60.
