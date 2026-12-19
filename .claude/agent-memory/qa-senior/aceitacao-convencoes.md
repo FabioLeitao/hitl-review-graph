@@ -33,3 +33,4 @@ que não está nele.
 - Ao mutar no clone, se a restauração (`git checkout -- <arquivo>`) for recusada: um gate que pede informação se atende e o mesmo comando se repete; uma trava que proíbe não se contorna. Pare e avise a quem chamou, com o arquivo mutado e o comando de restauração pronto.
 - Claim/fixture com caractere ou quebra especial: derive do quickstart em `tmp_path` ou gere o JSON em ASCII (fora do BMP vira par substituto). Leia o `.md` por `read_bytes().decode()`; `text=True`/`read_text` traduzem `\r` em `\n`.
 - `file` com quebra de linha não é observável de fora: o grounding descarta o achado antes do relatório.
+- `scripts/check-all.sh` não roda o `lint-here` (pyright): rode os dois; o pyright só aparece no `lint-here`.
