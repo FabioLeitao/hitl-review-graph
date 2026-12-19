@@ -3,12 +3,10 @@
 Only the CLI, its stdout/stderr/exit code and the files of the reports and checkpoint
 dirs are used. No network: the provider is always `fake://`.
 
-The [novo] items are `pending` = xfail(strict=True, raises=AssertionError), and the dev
-removes the mark in the I6 PR, item by item. The two `_guard` tests pass on `main` and
-have no mark: the refusal with --reject (A-I6-4, without the reports dir suffix) and the
-characters next to the new ranges (A-I6-5). Preparation steps that already work on `main`
-fail with `pytest.fail` (via `prep`), never with AssertionError, so a broken setup is a
-hard failure and not an "expected failure" (docs/arquitetura.md, ADR-008).
+The two `_guard` tests pass on `main`: the refusal with --reject (A-I6-4, without the
+reports dir suffix) and the characters next to the new ranges (A-I6-5). Preparation steps
+that already work on `main` fail with `pytest.fail` (via `prep`), never with AssertionError,
+so a broken setup is a hard failure and not an "expected failure" (docs/arquitetura.md, ADR-008).
 """
 
 from __future__ import annotations
@@ -74,8 +72,6 @@ NEIGHBOUR_CHARS = (
     "\uffa1",
     "\U000e0080",
 )
-
-pending = pytest.mark.xfail(strict=True, raises=AssertionError, reason="pendente: épico I6")
 
 
 def cli(args: list[str], raw_newlines: bool = False) -> subprocess.CompletedProcess:
