@@ -10,7 +10,7 @@ metadata:
 - Comparar com `strip()` torna o espaço insignificante, contra o C3.3 ("whitespace remains significant"). Confira também o ramo de uma linha só: a evidência só de espaços passa no `len >= 2`.
 - Regra com caso "linha vazia **ou só de espaços**" (G4): o código costuma tratar só `== ""` e deixar a linha só de espaços cair no `endswith`/`startswith` das bordas. Sonde a primeira e a última linha só com espaços.
 - Os testes de grounding costumam testar só o que o autor previu. Peça um caso com a linha do meio só de espaços e outro com a linha do meio parcial.
-- Rode o teste novo contra o `state.py` do commit anterior (`git show <sha>:<arquivo>` num módulo temporário, registrado em `sys.modules`). Um caso de borda cujo diff de teste não tem a condição (por exemplo, sem os espaços no fim) já passa no código antigo e não fixa o ramo.
+- Confira por leitura se o teste novo falha contra o código do commit anterior (rodá-lo fora do `ci_local.py` é barrado; ver `convencoes.md`). Um caso de borda cujo diff de teste não tem a condição (por exemplo, sem os espaços no fim) já passa no código antigo e não fixa o ramo.
 
 ## Telemetria e segredos
 - Uma função de "redação" que não redige nada, somada a um campo lido com `getattr(obj, "attr", None)` de um atributo que não existe, faz o teste de "sem segredo" passar sem testar nada. Confira se o campo gravado tem valor de verdade.
