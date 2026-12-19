@@ -151,7 +151,6 @@ def test_A_I6_1_dangling_checkpoint_dir_creates_nothing(tmp_path: Path):
     assert not target.exists()
 
 
-@pending
 def test_A_I6_2_refusal_names_the_reports_dir_searched(ws: Workspace):
     """A-I6-2 (I6.1b, #55): resume --approve with a --reports-dir that does not exist (so
     the telemetry there is incomplete) names that dir in the refusal."""
@@ -208,7 +207,6 @@ def test_A_I6_4_reject_with_incomplete_telemetry_is_refused_guard(ws: Workspace)
     assert again.returncode == 0, show_res(again)
 
 
-@pending
 def test_A_I6_4_reject_refusal_names_the_reports_dir(ws: Workspace):
     """A-I6-4 (I6.2 with I6.1b, #56): the refusal of resume --reject ends with
     `(reports dir: <dir>)`."""

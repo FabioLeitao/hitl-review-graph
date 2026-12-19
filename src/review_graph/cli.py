@@ -428,7 +428,10 @@ def run_command(
     elif status == "waiting" and not telemetry_complete(
         thread_id, reports_path, values.get("metrics", {})
     ):
-        raise ValueError(f"thread {thread_id} has incomplete telemetry; use a new thread")
+        raise ValueError(
+            f"thread {thread_id} has incomplete telemetry; use a new thread "
+            f"(reports dir: {reports_path})"
+        )
     elif status == "decided":
         # The decision is already final in the checkpoint; only its evidence is missing
         # (ADR-013). It is recorded only for the same decision.
