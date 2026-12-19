@@ -233,7 +233,6 @@ def _shown(ws: Workspace, thread: str) -> str:
     return res.stdout
 
 
-@pending
 def test_A_I6_5_show_escapes_invisible_characters_md_stays_raw(ws: Workspace):
     """A-I6-5 (I6.3, #52): show prints `\\UNNNNNNNN` or `\\uNNNN` for each character added
     to the class and none of them raw; after the approve, the .md has them raw."""
