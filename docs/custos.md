@@ -6,6 +6,7 @@
 | 2 | 2026-12-07 17:30 → 2026-12-07 | US$ 18,01 (PM 11,04; revisor 5,53; arquiteto 1,30; outros 0,15) | PR #9 e #10 mesclados (#7 fechada); OC fez a maior parte dos testes (US$ 0); divisão OC/Claude no operacao.md; QA fica no Claude neste repo |
 | 4 | 2026-12-08 15:56 → 2026-12-08 | US$ 70,48 (revisor-senior 17,78; backend 12,21; arquiteto 11,41; PM 11,12; revisor-cego 11,08; QA 6,35; outros 0,52) | #20, #23 (I3), #36, #38 (I4), #46 (I4.12) mesclados; OpenCode US$ 0 |
 | 5 | 2026-12-08 23:43 → 2026-12-18 | US$ 15,97 (PM 7,25; backend 4,81; revisor-senior 2,16; revisor-cego 1,72; outros 0,05) | #51 mesclado; PR #53 (I5) aprovado, esperando o merge |
+| 6 | 2026-12-18 19:15 → 2026-12-19 | US$ 18,25 (PM 7,19; revisor-senior 4,21; revisor-cego 3,50; QA 1,79; backend 1,33; outros 0,23) | #58 e #62 (I6) mesclados; #66 aprovado, esperando o merge |
 
 ## Rodada 4, desde 2026-12-08T15:56 UTC
 US$ 70,48. Por tarefa: I3 25,71 · I4 17,61 · coordenação 11,12 · I4.12 5,11 · I5 3,21 · outros 7,72. Entregas: I3 (integração com o PA, E-I3-1 real passou), I4 (épico de 11 issues), I4.12. Externos: OpenCode no Auto (US$ 0). Chamou a atenção: I3 com três ciclos de revisão em risco alto; incidentes de índice compartilhado no clone. Evento: #5 issuecomment-7534938247.
@@ -15,3 +16,7 @@ US$ 21,96 (PM 11,52 · revisor-senior 5,98 · revisor-cego 3,53 · qa 0,59 · bu
 
 ## Rodada 5, desde 2026-12-08T23:43 UTC
 US$ 15,97. Por tarefa: coordenação 7,25 · sem tarefa 4,85 · I5 3,88. Entregas: #51; PR #53 (I5) revisado, esperando o merge.
+
+## Rodada 6, desde 2026-12-18T19:15 UTC
+
+US$ 18,25. Por tarefa: coordenação 7,19 · I6 6,58 · I5.12 1,91 · sem tarefa 1,54 · I4.13 0,36 · I5.7 a I5.10 0,68. Entregas: #58, #62 (I6), #59, #63; #66 revisado, esperando o merge.
