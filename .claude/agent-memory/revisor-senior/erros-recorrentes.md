@@ -32,6 +32,8 @@ metadata:
 - Teste de erro HTTP que só confere `inconclusive attempts=2` passa igual com a porta fechada. Peça o contador de requisições no servidor local (2 por nó).
 - "Nada foi criado" conferido com `rglob` filtrado por `is_file()` deixa passar um diretório vazio (`checkpoints/`). Peça `list(tmp_path.rglob("*")) == [entrada]`.
 - Helper que filtra as linhas pelo conjunto esperado (`if col0 in NODES`) antes de uma asserção de "só N linhas" a torna infalsificável: a linha extra some no filtro. Compare todas as linhas depois do cabeçalho.
+- Asserção sobre `\r` no stdout de um `subprocess.run(text=True)` é vazia: as quebras universais traduzem `\r` em `\n`. Só vale em bytes.
+- Guarda de "vizinhos fora da classe" (escape do `show`) costuma trazer só o vizinho de baixo de cada faixa. Peça os dois lados, senão uma faixa alargada para cima passa.
 - Recusa por estado (thread parada x já decidida): a aceitação costuma testar só o estado mais fácil de montar. Peça uma perna por estado que o contrato ou a ADR cita.
 - No PR de testes do QA, o `xfail` estrito para na primeira asserção que falha. As seguintes nunca rodam no CI: a segunda metade de um teste de "falha repetível" e os acréscimos do QA ao texto do desenho. Reproduza-as com a CLI do `main`, numa pasta `mktemp`.
 - Caractere bidi ou invisível cru no código do teste (U+202E, U+2028), com um comentário que diz "só escapes". Para achar: `ruff check --select PLE2502` e `grep -nP '[\x{202a}-\x{202e}\x{2028}\x{2066}-\x{2069}]'`. A ferramenta Write converte `\uNNNN` no caractere cru: passe o mesmo grep no corpo da revisão antes de publicar.
