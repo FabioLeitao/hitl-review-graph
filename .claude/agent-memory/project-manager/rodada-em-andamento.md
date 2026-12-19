@@ -30,3 +30,5 @@ metadata:
 **Pós-merge do I5 (2026-12-18):** o usuário mesclou o #53 (f39486c); #40-#45 fechadas, eventos `merge` registrados, memória do revisor-cego no main. Falta só o #54 (memória do revisor). Próximo: #55, #56, #52, #50, #47, #18, #8.
 
 **Rodada 6 (início 2026-12-18 ~22h):** épico I6 (#55, #56, #52, #47), desenho em docs/desenho/I6.md (OpenCode + correções do PM); PR #58 de testes revisado (ressalvas, 0ddb3d9, cyber inconclusivo), falta mesclar #58 e #59 (memória do revisor). Depois: implementar I6 (dev, Risco padrão). Follow-ups: #57, #60.
+
+**Rodada 6, atualização (2026-12-19):** I6 entregue e mesclado (#62), memória do revisor mesclada (#59, #63); o usuário fez os merges. Em curso: #60 + #50 (QA, trilha rápida, um PR). Depois: #57, #61, #64, #65, #18, #8; fechar a rodada com o custo. SSH porta 22 deu timeout: fetch/push por HTTPS com o credential helper do gh.
