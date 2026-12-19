@@ -2146,3 +2146,21 @@ class TestI5IncompleteTelemetry:
         capfd.readouterr()
 
         assert _resume_main(t, "--approve") == 0
+
+
+class TestI6DirUsable:
+    """D-I6-1: um symlink pendente não é uma pasta usável."""
+
+    def test_D_I6_1_dangling_symlink_is_not_usable(self, tmp_path: Path):
+        from review_graph.cli import dir_usable
+
+        link = tmp_path / "dangling"
+        link.symlink_to(tmp_path / "missing-target")
+        real = tmp_path / "real"
+        real.mkdir()
+        before = _tree(tmp_path)
+
+        assert dir_usable(link) is False
+        assert dir_usable(link / "child") is False
+        assert dir_usable(real) is True
+        assert _tree(tmp_path) == before
