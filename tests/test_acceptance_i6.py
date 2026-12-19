@@ -134,7 +134,6 @@ def ws(tmp_path: Path) -> Workspace:
 # ------------------------------------------------------------------ I6.1 (#55)
 
 
-@pending
 def test_A_I6_1_dangling_checkpoint_dir_creates_nothing(tmp_path: Path):
     """A-I6-1 (I6.1a, #55): with --checkpoint-dir a dangling symlink, run exits 1 with
     `cannot write to checkpoint dir`, and neither the reports dir nor the target of the

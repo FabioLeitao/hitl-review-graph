@@ -313,7 +313,7 @@ def dir_usable(path: Path) -> bool:
     its nearest existing ancestor to be such a dir.
     """
     for candidate in (path, *path.parents):
-        if candidate.exists():
+        if os.path.lexists(candidate):  # a dangling symlink exists and is no dir
             return candidate.is_dir() and os.access(candidate, os.W_OK | os.X_OK)
     return False
 
