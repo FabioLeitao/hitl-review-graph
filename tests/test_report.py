@@ -194,9 +194,7 @@ def test_D_I6_13_carriage_return_in_file_becomes_a_space():
         "diff --git a/x\r# Header b/x\r# Header\n--- a/x\r# Header\n+++ b/x\r# Header\n"
         "@@ -0,0 +1,1 @@\n+value = 1\n"
     )
-    finding = Finding(
-        file="x\r# Header", line=1, severity="high", claim="c", evidence="value = 1"
-    )
+    finding = Finding(file="x\r# Header", line=1, severity="high", claim="c", evidence="value = 1")
 
     text = render_report([finding], diff, {}, {})
 
