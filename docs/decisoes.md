@@ -208,3 +208,31 @@ As ADR-001 a ADR-007 são as decisões que estavam nos desenhos `docs/desenho/4.
   - numa thread `waiting`, o `resume` exige uma linha de nó válida (`event` igual a `node` ou ausente) para cada nó de `metrics` que está em `MODEL_NODES`. Senão, saída 1 com `thread <id> has incomplete telemetry; use a new thread`, sem escrever nada;
   - a checagem é só de leitura, vem depois da recusa por `incomplete` e por veredito e não vale para `decided` (a recuperação da ADR-013 não muda), nem para `show` e `stats`.
 - **Consequências:** a thread de telemetria incompleta passa a ser terminal de fato, e o PA tem um prefixo novo para conhecer. Um `run` sem modelo continua aprovável. Protótipo de 2026-12-08: a suíte inteira passou com a recusa.
+
+## ADR-022: `dir_usable` usa `os.path.lexists` para rejeitar symlink pendente
+
+- **Data:** 2026-12-18 · **Status:** aceita (complementa a ADR-018) · **Decidiu:** arquiteto-senior (desenho I6, item I6.1a)
+- **Contexto:** a função `dir_usable` (ADR-018) usava `candidate.exists()`, que retorna `False` para symlink pendente (o alvo não existe). Com isso, a checagem subia para o ancestral e retornava `True` se o ancestral tivesse escrita, permitindo que um `--checkpoint-dir` ou `--reports-dir` apontasse para um symlink pendente. O `mkdir` depois falhava, mas a pasta de relatórios já tinha sido criada.
+- **Decisão:** trocar `candidate.exists()` por `os.path.lexists(candidate)`. Se `lexists` é `True` e `is_dir()` é `False` (symlink pendente ou arquivo), retorna `False`. A checagem do ancestral só acontece quando `lexists` é `False` (caminho não existe de todo).
+- **Consequências:** um symlink pendente em `--checkpoint-dir` ou `--reports-dir` agora dá `cannot write to checkpoint dir` ou `cannot write to reports dir` antes de criar qualquer pasta. O comportamento para pastas reais e para caminhos inexistentes sob ancestral com escrita não muda.
+
+## ADR-023: a recusa por telemetria incompleta cita o `--reports-dir`
+
+- **Data:** 2026-12-18 · **Status:** aceita (complementa a ADR-021) · **Decidiu:** arquiteto-senior (desenho I6, item I6.1b)
+- **Contexto:** um `resume` com outro `--reports-dir` era recusado sem dizer onde a telemetria foi procurada.
+- **Decisão:** a mensagem ganha o sufixo ` (reports dir: <caminho>)`; o prefixo e as outras mensagens não mudam.
+- **Consequências:** o operador vê o caminho tentado.
+
+## ADR-024: classe de escape do `show` ampliada (tag block, interlinear annotation, mongolian vowel separator, CGJ, Hangul fillers)
+
+- **Data:** 2026-12-18 · **Status:** aceita (complementa a ADR-019) · **Decidiu:** arquiteto-senior (desenho I6, item I6.3)
+- **Contexto:** a ADR-019 (I5.4) define uma classe explícita de controles de bidi e invisíveis para o `show` escapar. A revisão automática de commit e a issue #52 apontaram que faltam: tag block U+E0000–U+E007F (fora do BMP, precisa escape `\U` de 8 dígitos), interlinear annotation anchors U+FFF9–U+FFFB, mongolian vowel separator U+180E, combining grapheme joiner U+034F e Hangul fillers U+115F, U+1160, U+3164, U+FFA0.
+- **Decisão:** ampliar `SHOW_CONTROL_CHARS` com as faixas acima. Estender `_escape_char` para emitir `\UNNNNNNNN` (8 dígitos hex, minúsculos) quando `code > 0xFFFF`. A classe continua explícita, sem `unicodedata`, para 3.12 e 3.13 concordarem.
+- **Consequências:** o `show` passa a escapar esses caracteres. Um emoji com ZWJ continua decomposto (o ZWJ U+200D já está na classe). O `.md` continua bruto (ADR-016). O formato `\U` é novo na saída do `show`.
+
+## ADR-025: quebras de linha em claim e `file` viram espaço no relatório
+
+- **Data:** 2026-12-18 · **Status:** aceita (complementa a ADR-016 e a ADR-020) · **Decidiu:** arquiteto-senior (desenho I6, item I6.4)
+- **Contexto:** um claim ou `file` com quebra de linha podia criar título ou campo falso no `.md` (#47).
+- **Decisão:** em `render_report`, `\r\n`, `\r` e `\n` de claim e `file` viram espaço. Como o `show` usa o mesmo `render_report`, vale para os dois.
+- **Consequências:** a estrutura do relatório não depende do texto do modelo; o resto continua bruto.
