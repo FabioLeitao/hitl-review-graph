@@ -18,5 +18,8 @@ metadata:
 - O `cli()` dos testes usa `text=True`: as quebras universais traduzem `\r` no stdout, então `"\r" not in res.stdout` nunca falha. Só vale nos bytes (`.md` por `read_bytes`).
 - Confira o vermelho do `-q` do CI pelo padrão de `x`/`.` na ordem de coleta (ex.: `xx.xx.xxx`), nos dois jobs (3.12 e 3.13).
 
+- Compare o SHA dos gates (`CHECK_ALL_EXIT`/`LINT_HERE_EXIT`) na descrição com o head: um commit de limpeza posterior fica sem atestado (PR #66).
+- Antes de acusar vizinho de faixa sem teste na aceitação, cruze com os testes D do dev (`tests/test_cli.py`, parametrizados).
+
 **Why:** padrões vistos nas revisões cegas dos PRs #12 e #20 (2026-12-07/08) e #46 (2026-12-08).
 **How to apply:** em todo PR de testes do QA ou PR que mexa em testes de aceitação.
