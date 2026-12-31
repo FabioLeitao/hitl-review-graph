@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+import unicodedata
 from pathlib import Path
 
 from mcp.server import Server
@@ -122,8 +123,10 @@ def main() -> int:
                 ErrorData(code=-32602, message="Invalid input: line must be a positive integer")
             )
 
-        # Security: reject absolute paths that could escape the synthetic diff context
-        if file.startswith("/") or ".." in file:
+        # Security: reject absolute paths and path traversal that could escape the synthetic diff context
+        # Normalize with NFKC to catch Unicode bypass attempts (full-width chars, etc.)
+        normalized = unicodedata.normalize("NFKC", file)
+        if normalized.startswith("/") or ".." in normalized:
             raise McpError(ErrorData(code=-32602, message="Invalid input: file path not allowed"))
 
         result = read_diff_hunk(file, line)
