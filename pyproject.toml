@@ -50,10 +50,18 @@ build-backend = "hatchling.build"
 packages = ["src/review_graph"]
 
 [tool.hatch.build.targets.sdist]
-exclude = [
-    ".claude/seguranca",
-    ".claude/revisao-cega",
-    ".ai-memory.toml",
+only-include = [
+    "CHANGELOG.md",
+    "LICENSE",
+    "README.md",
+    "README.pt_BR.md",
+    "docs",
+    "eval",
+    "examples",
+    "scripts",
+    "src",
+    "tests",
+    "uv.lock",
 ]
 
 [tool.uv]

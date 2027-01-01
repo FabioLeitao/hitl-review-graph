@@ -16,4 +16,5 @@ cd "$(dirname "$0")/.."
 uv sync --frozen
 uv run ruff check .
 uv run ruff format --check .
+uv run python scripts/check_sdist.py
 uv run pytest -q
