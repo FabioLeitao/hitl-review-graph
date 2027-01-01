@@ -7,9 +7,7 @@ developer's existing tests.
 Tests drive the CLI as a subprocess with fake model and temp dirs.
 No network is used.
 
-Note: CLI-related tests are marked xfail(strict=True) because the CLI code
-has known import errors (Field not defined from pydantic). The state.py
-module is working and has its own tests in test_state.py.
+The state.py module has its own tests in test_state.py.
 """
 
 import json

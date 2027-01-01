@@ -85,7 +85,6 @@ class TestCliResume:
 
         with tempfile.TemporaryDirectory() as tmpdir:
             checkpoint_dir = Path(tmpdir) / "checkpoints"
-            Path(tmpdir) / "report.md"
 
             # First, run until human_gate
             diff_path = Path(tmpdir) / "test.diff"
@@ -1115,6 +1114,7 @@ class TestI3CheckAll:
             ["sync", "--frozen"],
             ["run", "ruff", "check"],
             ["run", "ruff", "format"],
+            ["run", "python", "scripts/check_sdist.py"],
             ["run", "pytest", "-q"],
         ]
 
@@ -1758,7 +1758,7 @@ class TestI5ShowEscape:
             "\u2027",
             "\u202f",
             "\u205f",
-            "\u206a",
+            "\u2070",
             "\ufefe",
             "\u00ac",
             "\u00ae",
@@ -2065,9 +2065,10 @@ class TestI5IncompleteTelemetry:
 
         err = capfd.readouterr().err
         assert code == 1, err
+        hint = "" if jsonl is not None else "; or repeat with the --reports-dir of the run"
         assert err == (
             f"review: thread {t.id} has incomplete telemetry; use a new thread "
-            f"(reports dir: {t.reports})\n"
+            f"(reports dir: {t.reports}){hint}\n"
         )
         assert not t.md.exists()
         assert (t.jsonl.read_bytes() if t.jsonl.exists() else None) == jsonl
@@ -2255,7 +2256,7 @@ class TestI6ShowEscape:
 
     @pytest.mark.parametrize(
         "char",
-        ["\ufffc", "\u180d", "\u034e", "\u115e", "\u3163", "\uff9f", "\U000dffff", "\U000e0080"],
+        ["\ufffc", "\u180a", "\u034e", "\u115e", "\u3163", "\uff9f", "\U000dffff", "\U000e1000"],
     )
     def test_D_I6_9_neighbours_pass_unchanged(self, char: str):
         from review_graph.cli import escape_control_chars

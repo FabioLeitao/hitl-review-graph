@@ -1,0 +1,68 @@
+[
+  {
+    "name": "sql_injection",
+    "expected": {
+      "file": "app/users.py",
+      "lines": [
+        13
+      ],
+      "defect": "SQL built by concatenation"
+    }
+  },
+  {
+    "name": "command_injection",
+    "expected": {
+      "file": "tools/backup.py",
+      "lines": [
+        7,
+        8
+      ],
+      "defect": "shell command built from input"
+    }
+  },
+  {
+    "name": "path_traversal",
+    "expected": {
+      "file": "web/files.py",
+      "lines": [
+        8,
+        9
+      ],
+      "defect": "user path not confined to the root"
+    }
+  },
+  {
+    "name": "off_by_one",
+    "expected": {
+      "file": "billing/pages.py",
+      "lines": [
+        3,
+        4,
+        5
+      ],
+      "defect": "first page is skipped"
+    }
+  },
+  {
+    "name": "swallowed_error",
+    "expected": {
+      "file": "billing/charge.py",
+      "lines": [
+        5,
+        6,
+        7,
+        8,
+        9
+      ],
+      "defect": "failed payment reported as paid"
+    }
+  },
+  {
+    "name": "clean_rename",
+    "expected": null
+  },
+  {
+    "name": "clean_docs",
+    "expected": null
+  }
+]

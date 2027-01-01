@@ -236,3 +236,34 @@ As ADR-001 a ADR-007 são as decisões que estavam nos desenhos `docs/desenho/4.
 - **Contexto:** um claim ou `file` com quebra de linha podia criar título ou campo falso no `.md` (#47).
 - **Decisão:** em `render_report`, `\r\n`, `\r` e `\n` de claim e `file` viram espaço. Como o `show` usa o mesmo `render_report`, vale para os dois.
 - **Consequências:** a estrutura do relatório não depende do texto do modelo; o resto continua bruto.
+
+## ADR-026: caminho do MCP normalizado com NFKC e prazos configuráveis
+
+- **Data:** 2027-01-01 · **Status:** aceita · **Decidiu:** executor da PR #70, a pedido do operador. Saiu na PR #68 como "ADR-045", com número e pasta fora deste registro e com uma vulnerabilidade que não existia; este texto a substitui.
+- **Contexto:** a ferramenta `read_diff_hunk` usa o `file` só como chave do índice do diff em memória e nunca abre esse caminho. Ela já recusava caminho absoluto e `..`, mas não as variantes Unicode. O prazo do MCP era fixo e cobria só a chamada: um servidor travado na subida parava o `run` para sempre.
+- **Decisão:**
+  - normalizar com NFKC antes da checagem, como defesa em profundidade;
+  - `REVIEW_MCP_TIMEOUT` (padrão 30 s) cobre a subida, o handshake e a chamada; `REVIEW_API_TIMEOUT` (padrão 60 s) vale para o provedor;
+  - qualquer falha do servidor MCP vira `"result": "error"` na telemetria, e o nó segue.
+- **Consequências:** o NFKC não tira caracteres de largura zero: `.<U+200B>./x` passa na checagem e não acha nada. Se um dia a ferramenta abrir arquivos, a checagem tem de resolver o caminho e conferir a contenção. Um valor não numérico nas variáveis levanta `ValueError`.
+
+## ADR-027: o `show` escapa todo caractere ignorável por padrão
+
+- **Data:** 2027-01-01 · **Status:** aceita (completa a ADR-019 e a ADR-024) · **Decidiu:** executor da PR #70, a pedido do operador (#61)
+- **Contexto:** a classe crescia por listas avulsas, e seletores de variação (que podem esconder dados num texto) passavam crus.
+- **Decisão:** a classe passa a conter todo code point que o Unicode 16 lista como `Default_Ignorable_Code_Point`, mais os controles que já estavam nela. Continua explícita, sem `unicodedata`.
+- **Consequências:** um emoji com U+FE0F aparece com `\ufe0f` no `show`. O `.md` continua bruto.
+
+## ADR-028: o diff é lido pelas contagens do cabeçalho do trecho
+
+- **Data:** 2027-01-01 · **Status:** aceita · **Decidiu:** executor da PR #70, a pedido do operador
+- **Contexto:** medido em 2027-01-01: a linha adicionada `++ counter;` aparece no diff como `+++ counter;` e era lida como cabeçalho de arquivo. Os achados seguintes perdiam a âncora e eram descartados. O servidor MCP tinha uma segunda cópia do parser, com regra diferente de quebra de linha.
+- **Decisão:** enquanto o trecho tem linhas a receber, pelas contagens do `@@`, toda linha é conteúdo. `diff --git` e `@@` sempre recomeçam. O `mcp_server.py` passa a usar o `Diff` de `state.py`.
+- **Consequências:** um parser só. Um diff escrito à mão com contagem maior que o conteúdo só se recupera no próximo `diff --git` ou `@@`.
+
+## ADR-029: avaliação com defeitos plantados
+
+- **Data:** 2027-01-01 · **Status:** aceita · **Decidiu:** executor da PR #70, a pedido do operador (SPEC, "Testes")
+- **Contexto:** a SPEC pede `eval/run.py` e pelo menos 5 diffs, com um limpo, e ele não existia.
+- **Decisão:** 5 diffs com defeito e 2 limpos em `eval/`. Um defeito conta como achado quando um achado mantido aponta o arquivo e uma das linhas esperadas. Nó `inconclusive` ou achado descartado impede que um diff limpo conte como limpo. Todos os nós `inconclusive` dão saída 1.
+- **Consequências:** a nota é aproximada, porque o texto do claim não é julgado; o JSON guarda os achados para leitura humana. A rodada real é do operador, porque agente não lê a chave do provedor.

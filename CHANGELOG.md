@@ -9,6 +9,11 @@ e o projeto usa [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Added
 
+- Timeouts configuráveis por ambiente: `REVIEW_MCP_TIMEOUT` (padrão 30 s, da subida do
+  servidor até a resposta) e `REVIEW_API_TIMEOUT` (padrão 60 s). A ferramenta MCP
+  normaliza o caminho com NFKC antes de validar, como defesa em profundidade (ADR-026).
+- `eval/run.py`: avaliação com 5 defeitos plantados e 2 diffs limpos (ADR-029).
+- `scripts/check_sdist.py`, no gate local e no CI: recusa no sdist arquivo fora do git (#18).
 - Integração com o projectAgents como gate HITL opcional (tarefa I3, issue #19):
   convenção de thread `pr<n>-<sha8>`, contrato da CLI e das saídas documentado nos
   dois READMEs.
@@ -73,6 +78,19 @@ e o projeto usa [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 - Um symlink pendente como pasta de checkpoint ou de relatórios é recusado antes de
   criar qualquer coisa (ADR-022, I6.1).
 - A thread de uso único remete à recuperação no README (I5.2).
+- O `show` escapa todo caractere ignorável por padrão do Unicode, inclusive os seletores
+  de variação (ADR-027, #61).
+- A recusa por telemetria incompleta sugere repetir com o `--reports-dir` do `run` quando
+  a pasta não tem evidência da thread (#64).
+- O sdist leva só os arquivos do projeto, sem `.claude/` (#18).
+
+### Fixed
+
+- Uma linha adicionada que começa com `++ ` não é mais lida como cabeçalho de arquivo, o
+  que descartava achados corretos (ADR-028).
+- Um servidor MCP que trava ou não sobe não para mais o `run` (ADR-026, #8).
+- `review stats` não cria o `--reports-dir` nem mostra um `Errno` cru (#65).
+- Um spec de modelo que não pode ser interpretado é redigido por inteiro na telemetria (#8).
 
 ## [0.1.0] - 2026-12-07
 

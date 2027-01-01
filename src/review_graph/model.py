@@ -77,12 +77,14 @@ class OpenAIProvider:
         self.spec = spec
         self.timeout = timeout
         self.last_total_tokens: int | None = None
+        self.last_model: str | None = None  # the model the gateway says it served
         # Build opener that refuses redirects
         self._opener = urllib.request.build_opener(NoRedirectHandler)
 
     def __call__(self, node: str, prompt: str) -> str:
         del node
         self.last_total_tokens = None
+        self.last_model = None
         url = f"{self.base_url}/chat/completions"
         data = {
             "model": self.model,
@@ -118,6 +120,8 @@ class OpenAIProvider:
             raise ProviderError(f"invalid response format: {e}") from None
         # Tokens are recorded even when the content turns out to be invalid.
         self.last_total_tokens = _total_tokens(data)
+        served = data.get("model") if isinstance(data, dict) else None
+        self.last_model = served if isinstance(served, str) else None
         try:
             content = data["choices"][0]["message"]["content"]
             if content is None:

@@ -650,11 +650,12 @@ def test_D4_R1_6_whitespace_only_edge_lines_match_exactly():
         "--- a/src/w.py\n"
         "+++ b/src/w.py\n"
         "@@ -1,3 +1,3 @@\n"
-        " def f():\n"
+        " def f():  \n"
         "     return 1\n"
         "     y = 2\n"
     )
     diff = Diff(content=diff_content)
+    assert diff.contains("src/w.py", "def f():  \n    return 1", 1)
     assert not diff.contains("src/w.py", "    return 1\n  ", 2)
     assert not diff.contains("src/w.py", "  \n    return 1", 1)
 

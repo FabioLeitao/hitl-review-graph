@@ -1,0 +1,13 @@
+diff --git a/web/files.py b/web/files.py
+--- a/web/files.py
++++ b/web/files.py
+@@ -3,5 +3,9 @@
+ 
+ ROOT = Path("/srv/public")
+ 
++def read_public_file(requested: str) -> bytes:
++    """Return a file of the public folder."""
++    path = ROOT / requested
++    return path.read_bytes()
+ def list_public() -> list[str]:
+     return sorted(p.name for p in ROOT.iterdir())

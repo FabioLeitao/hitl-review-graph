@@ -98,9 +98,7 @@ class TestHumanGate:
         from review_graph.graph import create_review_graph
 
         # Create a temp SQLite database for checkpointing
-        with tempfile.TemporaryDirectory() as tmpdir:
-            Path(tmpdir) / "checkpoints.db"
-
+        with tempfile.TemporaryDirectory():
             # Create initial state with a diff
             diff_content = Path(__file__).parent.parent / "examples" / "vulnerable.diff"
             if diff_content.exists():
@@ -198,7 +196,7 @@ class TestInvalidModelResponse:
         assert state.metrics.get("reviewer", {}).get("attempts") == 2
 
     def test_whitespace_evidence_line_dropped_when_diff_has_code(self):
-        """A4-C3-5: Given evidence with a whitespace-only line against a diff
+        """Given evidence with a whitespace-only line against a diff
         that has non-empty code at that position, the finding must be dropped.
 
         Regression test: evidence "def f():\n    \n    return 1" against a diff

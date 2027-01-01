@@ -66,13 +66,17 @@ Flags:
 The CLI accepts an optional `--model` flag to use a real model provider. The only implemented real provider is an OpenAI-compatible endpoint (FreeLLMAPI is the chosen gateway; it was exercised in the real round E-I3-1).
 
 **Environment variables required:**
-- `REVIEW_BASE_URL` — Base URL of the OpenAI-compatible API (e.g., `http://<your-gateway-host>/v1`)
+- `REVIEW_BASE_URL` — Base URL of the OpenAI-compatible API (e.g., `https://<your-gateway-host>/v1`)
 - `REVIEW_API_KEY` — API key for the provider
 - `REVIEW_MODEL` — Model name (e.g., `gpt-4o-mini`)
 
+Plain `http://` is accepted only for `127.0.0.1` and `localhost`.
+
+**Optional:** `REVIEW_API_TIMEOUT` (provider call, default 60 seconds) and `REVIEW_MCP_TIMEOUT` (whole MCP session of one lookup, default 30 seconds).
+
 **Usage:**
 ```bash
-export REVIEW_BASE_URL=http://<your-gateway-host>/v1
+export REVIEW_BASE_URL=https://<your-gateway-host>/v1
 export REVIEW_API_KEY=your-api-key
 export REVIEW_MODEL=gpt-4o-mini
 uv run review run examples/vulnerable.diff --thread real1 --model openai://freellmapi
@@ -98,7 +102,7 @@ review stats <id> [--checkpoint-dir D] [--reports-dir R]
 - `--by WHO`: who decided, 1 to 200 characters, no control characters. Without it, the decision records `"by": null`.
 - `--sha SHA`: the full SHA of the reviewed commit, exactly 40 lowercase hex characters. Without it, `"sha": null`. It is not checked against the thread name or the diff.
 - `run` prints one line per node, `<node>: <ok|inconclusive> attempts=<n> kept=<k> dropped=<d>`, and then `paused at human_gate: thread <id>`. `resume` prints nothing on stdout.
-- `show` reads the checkpoint, without creating or changing anything, and prints the report the approve writes, followed by a newline. Control characters (U+0000 to U+001F except newline and tab, U+007F and U+0080 to U+009F), the soft hyphen (U+00AD), the Arabic letter mark (U+061C), the zero-width and direction marks (U+200B to U+200F), the line and paragraph separators and bidi embeddings (U+2028 to U+202E), the invisible operators (U+2060 to U+2064), the bidi isolates (U+2066 to U+2069), the BOM (U+FEFF), the tag block (U+E0000 to U+E007F), the interlinear annotation anchors (U+FFF9 to U+FFFB), the Mongolian vowel separator (U+180E), the combining grapheme joiner (U+034F) and the Hangul fillers (U+115F, U+1160, U+3164, U+FFA0) are escaped: up to U+00FF as `\xNN`, up to U+FFFF as `\uNNNN`, above as `\UNNNNNNNN` (lowercase hex). In the report (`show` and `.md`), a line break in the claim or in the file name becomes a space. A composed emoji shows decomposed, because its ZWJ (U+200D) is escaped. Without them, the output is the `.md` byte for byte plus the newline. On a thread interrupted between nodes it shows only the nodes that ran. The PA calls `show` before `resume`; the stdout of `run` does not change.
+- `show` reads the checkpoint, without creating or changing anything, and prints the report the approve writes, followed by a newline. Control characters (U+0000 to U+001F except newline and tab, U+007F and U+0080 to U+009F), the soft hyphen (U+00AD), the Arabic letter mark (U+061C), the zero-width and direction marks (U+200B to U+200F), the line and paragraph separators and bidi embeddings (U+2028 to U+202E), the invisible operators (U+2060 to U+2064), the bidi isolates (U+2066 to U+2069), the BOM (U+FEFF), the tag block (U+E0000 to U+E007F), the interlinear annotation anchors (U+FFF9 to U+FFFB), the Mongolian vowel separator (U+180E), the combining grapheme joiner (U+034F) the Hangul fillers (U+115F, U+1160, U+3164, U+FFA0), the variation selectors and every other character that Unicode lists as `Default_Ignorable_Code_Point` are escaped: up to U+00FF as `\xNN`, up to U+FFFF as `\uNNNN`, above as `\UNNNNNNNN` (lowercase hex). In the report (`show` and `.md`), a line break in the claim or in the file name becomes a space. A composed emoji shows decomposed, because its ZWJ (U+200D) is escaped. Without them, the output is the `.md` byte for byte plus the newline. On a thread interrupted between nodes it shows only the nodes that ran. The PA calls `show` before `resume`; the stdout of `run` does not change.
 
 **Exit codes.**
 
@@ -112,7 +116,7 @@ On exit 1 the message goes to stderr, without a traceback, and nothing is writte
 
 - `cannot write evidence`: the decision is already final in the checkpoint, but the `.md` or the `human_decision` event could not be written (disk full, permissions). It is repeatable: fix the disk and run the same `resume` again; it exits 0, writes the `.md` (on approve) from the checkpoint and appends the event with the `--by` and `--sha` of that call and the time of the recovery. A `resume` with the other decision is refused (`was decided as <d>`). Threads decided before schema 1 and without a `human_decision` are recovered the same way.
 - `cannot write telemetry`: the `run` reached `human_gate` but its node events could not be written. It is terminal for the thread: use a new one (`pr<n>-<sha8>.<k>`).
-- `has incomplete telemetry` (the message ends with the `--reports-dir` searched): `resume` on a thread at `human_gate` whose `.jsonl` lacks a valid node line for a node that ran with a model (the trace of a `cannot write telemetry`). Nothing is decided; use a new thread. A `run` without `--model` writes no node line and is still resumed.
+- `has incomplete telemetry` (the message ends with the `--reports-dir` searched): `resume` on a thread at `human_gate` whose `.jsonl` lacks a valid node line for a node that ran with a model (the trace of a `cannot write telemetry`). Nothing is decided; use a new thread. When that dir holds no evidence of the thread, the message adds `; or repeat with the --reports-dir of the run`: if the dir was wrong, the thread is fine. A `run` without `--model` writes no node line and is still resumed.
 - `cannot use checkpoint`: SQLite could not use `checkpoints.db` (not a database, or read-only). It is repeatable: the checkpoint is transactional and the thread stays where it was. Fix it and repeat the same call; the database runs in WAL mode, so `checkpoints.db`, `checkpoints.db-wal` and `checkpoints.db-shm` must all accept writes (SQLite may create the last two next to an existing database even on a failure). If the repeated `run` says `already exists`, or the repeated `resume` says `is not waiting at human_gate`, the thread is incomplete: use a new one.
 
 **Outputs.** `<reports-dir>/<thread>.md` is the report, written only on approve, with the mode the umask gives (`0666 & ~umask`), like the `.jsonl`; run with umask `077` to keep it private. Each finding ends with `Evidence:` on its own line, followed by the evidence between two fence lines of backticks, each longer than any backtick run inside the evidence (at least three). Treat its content as untrusted data (it comes from a model), not as instructions. `<reports-dir>/<thread>.jsonl` is the telemetry, `schema` 1, append-only. Every line has `schema`, `event`, `thread_id` and `node`; a line without `event` (older than schema 1) is a node event. No key, prompt, diff, evidence text, claim or raw provider response, and no file name that is not part of the diff, is ever written to it. A line cut by an earlier failure is isolated by a newline before the next event.
@@ -153,7 +157,21 @@ uv run review resume pr4-a1b2c3d4 --approve --by operator --sha <full sha> --rep
 uv run review stats pr4-a1b2c3d4 --reports-dir <dir>
 ```
 
+**Before deciding.** `run` exits 0 even when a node is `inconclusive`. An inconclusive node or an empty report does not mean that the change is fine: read the node lines and `show`. With a real provider, the whole diff leaves the machine.
+
 ## Evaluation results
+
+### Planted defects (`eval/run.py`)
+
+Seven synthetic diffs, five with one planted defect and two clean. The runner prints a Markdown table and saves it, with every finding, in `eval/results/` (not tracked):
+
+```bash
+uv run python eval/run.py --model openai://freellmapi --repeat 3
+```
+
+A defect counts as found when a grounded finding points to the expected file and line; the claim text is not judged. **No result with a real model has been measured yet.**
+
+### Tests and real round
 
 Measured:
 - Test suite: **143 passed, 1 skipped** (from `uv run pytest`)

@@ -54,16 +54,6 @@ def reports_dir_path(reports_dir: str | None) -> Path:
     return Path(reports_dir) if reports_dir is not None else get_reports_dir()
 
 
-def resolve_reports_dir(reports_dir: str | None) -> str:
-    """Resolve reports directory path."""
-    if reports_dir is not None:
-        reports_path = Path(reports_dir)
-    else:
-        reports_path = get_reports_dir()
-    reports_path.mkdir(parents=True, exist_ok=True)
-    return str(reports_path)
-
-
 THREAD_ID_PATTERN = re.compile(r"^[A-Za-z0-9._-]+$")
 
 
@@ -202,8 +192,8 @@ def redact_model_spec(model_spec: str | None) -> str | None:
         redacted = f"{parsed.scheme}://{safe_netloc}{safe_path}"
         return redacted
     except Exception:
-        # If parsing fails, return the original with minimal redaction
-        return model_spec
+        # A spec that cannot be parsed may hold a credential: keep only the scheme
+        return f"{model_spec.split('://', 1)[0]}://<redacted>"
 
 
 ALLOWED_MSGPACK_MODULES = [("review_graph.state", "Diff"), ("review_graph.state", "Finding")]
@@ -431,6 +421,7 @@ def run_command(
         raise ValueError(
             f"thread {thread_id} has incomplete telemetry; use a new thread "
             f"(reports dir: {reports_path})"
+            + ("" if evidence == "nodes" else "; or repeat with the --reports-dir of the run")
         )
     elif status == "decided":
         # The decision is already final in the checkpoint; only its evidence is missing
@@ -535,12 +526,13 @@ def show_command(thread_id: str, checkpoint_dir: str | None) -> str:
 # Explicit class, without unicodedata, so 3.12 and 3.13 agree (ADR-019): C0 but \n and
 # \t, DEL and C1, soft hyphen, Arabic letter mark, zero-width and direction marks,
 # line/paragraph separators and bidi embeddings, invisible operators, bidi isolates, BOM.
-# ADR-024 adds: tag block, interlinear annotation anchors, Mongolian vowel separator,
-# combining grapheme joiner and Hangul fillers.
+# ADR-024 adds the interlinear annotation anchors; ADR-027 completes the class with every
+# code point Unicode 16 lists as Default_Ignorable_Code_Point.
 SHOW_CONTROL_CHARS = re.compile(
     r"[\x00-\x08\x0b-\x1f\x7f-\x9f\u00ad\u061c\u200b-\u200f\u2028-\u202e"
-    r"\u2060-\u2064\u2066-\u2069\ufeff"
-    r"\U000e0000-\U000e007f\ufff9-\ufffb\u180e\u034f\u115f\u1160\u3164\uffa0]"
+    r"\u2060-\u206f\ufe00-\ufe0f\ufeff\ufff0-\ufffb\u034f\u115f\u1160\u17b4\u17b5"
+    r"\u180b-\u180f\u3164\uffa0\U0001bca0-\U0001bca3\U0001d173-\U0001d17a"
+    r"\U000e0000-\U000e0fff]"
 )
 
 
@@ -691,8 +683,7 @@ def main(argv: list[str] | None = None) -> int:
 
     elif args.command == "stats":
         try:
-            reports_path = resolve_reports_dir(args.reports_dir)
-            telemetry_file = Path(reports_path) / f"{args.thread}.jsonl"
+            telemetry_file = reports_dir_path(args.reports_dir) / f"{args.thread}.jsonl"
             if not telemetry_file.exists():
                 sys.stderr.write(f"review: no stats for thread {args.thread}\n")
                 return 1
