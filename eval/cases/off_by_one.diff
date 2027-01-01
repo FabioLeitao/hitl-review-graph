@@ -1,0 +1,11 @@
+diff --git a/billing/pages.py b/billing/pages.py
+--- a/billing/pages.py
++++ b/billing/pages.py
+@@ -1,4 +1,5 @@
+ def page(items: list, number: int, size: int) -> list:
+     """Return page `number` (the first page is 1) with at most `size` items."""
+-    start = (number - 1) * size
+-    return items[start : start + size]
++    start = number * size
++    end = start + size
++    return items[start:end]
