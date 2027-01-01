@@ -168,6 +168,8 @@ def load_provider(spec: str) -> Provider:
         model = os.environ.get("REVIEW_MODEL")
         if not model:
             raise ValueError("REVIEW_MODEL is not set")
-        return OpenAIProvider(base_url, api_key, model, spec)
+        # Optional timeout for OpenAI-compatible provider, default 60s
+        timeout = float(os.environ.get("REVIEW_API_TIMEOUT", "60.0"))
+        return OpenAIProvider(base_url, api_key, model, spec, timeout=timeout)
 
     raise ValueError(f"unsupported model: {spec}")
