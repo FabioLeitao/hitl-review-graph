@@ -9,6 +9,9 @@ e o projeto usa [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Added
 
+- Timeouts configuráveis por ambiente: `REVIEW_MCP_TIMEOUT` (padrão 30 s) e
+  `REVIEW_API_TIMEOUT` (padrão 60 s). A ferramenta MCP normaliza o caminho com NFKC
+  antes de validar, como defesa em profundidade (ADR-045).
 - Integração com o projectAgents como gate HITL opcional (tarefa I3, issue #19):
   convenção de thread `pr<n>-<sha8>`, contrato da CLI e das saídas documentado nos
   dois READMEs.

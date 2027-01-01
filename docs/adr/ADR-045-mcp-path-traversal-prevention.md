@@ -1,89 +1,28 @@
-<!-- ADR-045: MCP Server Path Traversal Prevention with Unicode Normalization -->
-<xsd:documentation xmlns:xsd="http://www.w3.org/2001/XMLSchema">
-  <xsd:all>
-    <xsd:documentation>
-      <xsd:text>Prevent path traversal attacks in MCP server by normalizing file paths with Unicode NFKC normalization before validation.</xsd:text>
-    </xsd:documentation>
-  </xsd:all>
-</xsd:documentation>
+# ADR-045: MCP path validation with NFKC and configurable timeouts
+
+Corrected after PR #68: the first version described an exploitable path traversal and tests that did not exist.
 
 ## Context
 
-The MCP server was vulnerable to path traversal attacks where malicious actors could use Unicode normalization bypasses to access files outside the synthetic diff context. This could lead to unauthorized file access and potential data exfiltration.
+The `read_diff_hunk` tool receives a `file` name from the model. The server uses it only as a key in the in-memory index of the diff. It never opens that path, so no file outside the diff was reachable through it. The tool already rejected absolute paths and `..`, but not their Unicode compatibility variants.
+
+The MCP call timeout was fixed at 30 seconds, and the provider timeout could not be set from the environment.
 
 ## Decision
 
-To prevent path traversal attacks in the MCP server:
-
-1. **Normalize all file paths using Unicode NFKC normalization** before validation
-2. **Reject absolute paths and path traversal patterns** (`..`) after normalization
-3. **Maintain backward compatibility** with existing valid path handling
-
-## Changes
-
-### File: `src/review_graph/mcp_server.py`
-
-Modified the path validation logic in `call_tool()` method:
-
-```python
-# Security: reject absolute paths and path traversal that could escape the synthetic diff context
-# Normalize with NFKC to catch Unicode bypass attempts (full-width chars, etc.)
-normalized = unicodedata.normalize("NFKC", file)
-if normalized.startswith("/") or ".." in normalized:
-    raise McpError(ErrorData(code=-32602, message="Invalid input: file path not allowed"))
-```
-
-### File: `src/review_graph/nodes/common.py`
-
-Added configurable MCP timeout:
-
-```python
-# Default MCP timeout in seconds, configurable via REVIEW_MCP_TIMEOUT env var
-MCP_TIMEOUT = float(os.environ.get("REVIEW_MCP_TIMEOUT", "30.0"))
-```
-
-Modified the timeout in `_call_mcp_read_diff_hunk()`:
-
-```python
-# Security: reject absolute paths and path traversal that could escape the synthetic diff context
-# Normalize with NFKC to catch Unicode bypass attempts (full-width chars, etc.)
-normalized = unicodedata.normalize("NFKC", file)
-if normalized.startswith("/") or ".." in normalized:
-    raise McpError(ErrorData(code=-32602, message="Invalid input: file path not allowed"))
-
-# ...
-
-result = await asyncio.wait_for(
-    session.call_tool("read_diff_hunk", {"file": file, "line": line}),
-    timeout=MCP_TIMEOUT,
-)
-```
+1. Normalize `file` with NFKC before the existing check for a leading `/` or any `..`. This is defense in depth, in case the tool ever reads from disk.
+2. Read the MCP call timeout from `REVIEW_MCP_TIMEOUT` (default 30 seconds, read at import time).
+3. Read the OpenAI-compatible provider timeout from `REVIEW_API_TIMEOUT` (default 60 seconds, read when the provider is loaded).
 
 ## Consequences
 
-### Positive
-
-- **Security**: Prevents path traversal attacks using Unicode normalization bypasses
-- **Configurability**: MCP timeout can be adjusted via environment variable for different environments
-- **Compatibility**: Maintains all existing functionality for valid paths
-- **Robustness**: Handles various Unicode encodings and full-width character attacks
-
-### Negative
-
-- **Slight Performance Impact**: Unicode normalization adds minimal overhead
-- **Environment Dependency**: Timeout behavior becomes environment-dependent
-- **Documentation**: Requires developers to be aware of the new environment variable
-
-## Implementation Notes
-
-1. **NFKC Normalization**: Used instead of NFC/NFD because NFKC decomposes compatibility characters and removes spacing, making it more robust against various bypass attempts
-2. **Timeout Configuration**: Default 30 seconds, can be overridden via `REVIEW_MCP_TIMEOUT` environment variable
-3. **Backward Compatibility**: All existing valid paths continue to work unchanged
-4. **Testing**: Added comprehensive test cases for various path traversal attempts
+- Full-width and two-dot-leader variants are rejected.
+- NFKC does not remove zero-width characters. A name such as `.<U+200B>./x` passes the check and finds nothing in the index.
+- The check must be redesigned (resolve the path and confirm containment) before the tool opens any file by name.
+- Any name containing `..` is rejected, including a legitimate one such as `a..b`.
+- A non-numeric timeout value raises `ValueError`.
 
 ## References
 
-- ADR-011: Msgpack allowlist
-- ADR-019: Control character escaping
-- ADR-024: Error handling requirements
-- docs/desenho/I5.md: Error handling requirements
+- `tests/test_epic_68.py`
+- `src/review_graph/mcp_server.py`, `src/review_graph/nodes/common.py`, `src/review_graph/model.py`
