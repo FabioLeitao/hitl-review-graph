@@ -66,13 +66,17 @@ Flags:
 O CLI aceita uma flag opcional `--model` para usar um provedor de modelo real. O único provedor real implementado é um endpoint compatível com OpenAI (o FreeLLMAPI é o gateway escolhido; foi exercitado na rodada real E-I3-1).
 
 **Variáveis de ambiente necessárias:**
-- `REVIEW_BASE_URL` — URL base da API compatível com OpenAI (ex.: `http://<seu-host-gateway>/v1`)
+- `REVIEW_BASE_URL` — URL base da API compatível com OpenAI (ex.: `https://<seu-host-gateway>/v1`)
 - `REVIEW_API_KEY` — Chave de API do provedor
 - `REVIEW_MODEL` — Nome do modelo (ex.: `gpt-4o-mini`)
 
+`http://` sem TLS só é aceito para `127.0.0.1` e `localhost`.
+
+**Opcionais:** `REVIEW_API_TIMEOUT` (chamada ao provedor, padrão 60 segundos) e `REVIEW_MCP_TIMEOUT` (sessão MCP inteira de uma consulta, padrão 30 segundos).
+
 **Uso:**
 ```bash
-export REVIEW_BASE_URL=http://<seu-host-gateway>/v1
+export REVIEW_BASE_URL=https://<seu-host-gateway>/v1
 export REVIEW_API_KEY=sua-chave-api
 export REVIEW_MODEL=gpt-4o-mini
 uv run review run examples/vulnerable.diff --thread real1 --model openai://freellmapi
@@ -98,7 +102,7 @@ review stats <id> [--checkpoint-dir D] [--reports-dir R]
 - `--by WHO`: quem decidiu, de 1 a 200 caracteres, sem caracteres de controle. Sem ele, o veredito grava `"by": null`.
 - `--sha SHA`: o SHA completo do commit revisado, exatamente 40 caracteres hexadecimais minúsculos. Sem ele, `"sha": null`. Ele não é conferido contra o nome da thread nem contra o diff.
 - O `run` imprime uma linha por nó, `<nó>: <ok|inconclusive> attempts=<n> kept=<k> dropped=<d>`, e depois `paused at human_gate: thread <id>`. O `resume` não imprime nada no stdout.
-- O `show` lê o checkpoint, sem criar nem mudar nada, e imprime o relatório que o approve grava, seguido de uma quebra de linha. Os caracteres de controle (de U+0000 a U+001F, menos a quebra de linha e a tabulação, o U+007F e de U+0080 a U+009F), o hífen suave (U+00AD), a marca de letra árabe (U+061C), os de largura zero e as marcas de direção (U+200B a U+200F), os separadores de linha e de parágrafo e os embutidos de bidi (U+2028 a U+202E), os invisíveis (U+2060 a U+2064), os isolados de bidi (U+2066 a U+2069), o BOM (U+FEFF), o bloco de tags (U+E0000 a U+E007F), as âncoras de anotação interlinear (U+FFF9 a U+FFFB), o separador de vogal mongol (U+180E), o combining grapheme joiner (U+034F) e os preenchedores Hangul (U+115F, U+1160, U+3164, U+FFA0) saem escapados: até U+00FF como `\xNN`, até U+FFFF como `\uNNNN`, acima como `\UNNNNNNNN` (hexadecimal minúsculo). No relatório (`show` e `.md`), uma quebra de linha no claim ou no nome do arquivo vira um espaço. Um emoji composto aparece decomposto, porque o ZWJ (U+200D) é escapado. Sem eles, a saída é o `.md` byte a byte, mais a quebra de linha. Numa thread interrompida entre nós, ele mostra só os nós que rodaram. O PA chama o `show` antes do `resume`; o stdout do `run` não muda.
+- O `show` lê o checkpoint, sem criar nem mudar nada, e imprime o relatório que o approve grava, seguido de uma quebra de linha. Os caracteres de controle (de U+0000 a U+001F, menos a quebra de linha e a tabulação, o U+007F e de U+0080 a U+009F), o hífen suave (U+00AD), a marca de letra árabe (U+061C), os de largura zero e as marcas de direção (U+200B a U+200F), os separadores de linha e de parágrafo e os embutidos de bidi (U+2028 a U+202E), os invisíveis (U+2060 a U+2064), os isolados de bidi (U+2066 a U+2069), o BOM (U+FEFF), o bloco de tags (U+E0000 a U+E007F), as âncoras de anotação interlinear (U+FFF9 a U+FFFB), o separador de vogal mongol (U+180E), o combining grapheme joiner (U+034F) os preenchedores Hangul (U+115F, U+1160, U+3164, U+FFA0), os seletores de variação e todo outro caractere que o Unicode lista como `Default_Ignorable_Code_Point` saem escapados: até U+00FF como `\xNN`, até U+FFFF como `\uNNNN`, acima como `\UNNNNNNNN` (hexadecimal minúsculo). No relatório (`show` e `.md`), uma quebra de linha no claim ou no nome do arquivo vira um espaço. Um emoji composto aparece decomposto, porque o ZWJ (U+200D) é escapado. Sem eles, a saída é o `.md` byte a byte, mais a quebra de linha. Numa thread interrompida entre nós, ele mostra só os nós que rodaram. O PA chama o `show` antes do `resume`; o stdout do `run` não muda.
 
 **Códigos de saída.**
 
@@ -112,7 +116,7 @@ Na saída 1, a mensagem vai ao stderr, sem traceback, e nada é escrito: nem che
 
 - `cannot write evidence`: a decisão já é definitiva no checkpoint, mas o `.md` ou o evento `human_decision` não puderam ser gravados (disco cheio, permissão). É repetível: conserte o disco e rode o mesmo `resume` de novo; ele sai 0, grava o `.md` (no approve) a partir do checkpoint e acrescenta o evento com o `--by` e o `--sha` dessa chamada e a hora da recuperação. Um `resume` com a outra decisão é recusado (`was decided as <d>`). As threads decididas antes do schema 1 e sem `human_decision` são recuperadas do mesmo jeito.
 - `cannot write telemetry`: o `run` chegou ao `human_gate`, mas os eventos de nó não puderam ser gravados. É terminal para a thread: use uma nova (`pr<n>-<sha8>.<k>`).
-- `has incomplete telemetry` (a mensagem termina com o `--reports-dir` procurado): `resume` numa thread parada no `human_gate` cujo `.jsonl` não tem uma linha de nó válida para um nó que rodou com modelo (o rastro de um `cannot write telemetry`). Nada é decidido; use uma thread nova. Um `run` sem `--model` não grava linha de nó e continua aceito no `resume`.
+- `has incomplete telemetry` (a mensagem termina com o `--reports-dir` procurado): `resume` numa thread parada no `human_gate` cujo `.jsonl` não tem uma linha de nó válida para um nó que rodou com modelo (o rastro de um `cannot write telemetry`). Nada é decidido; use uma thread nova. Quando essa pasta não tem evidência da thread, a mensagem acrescenta `; or repeat with the --reports-dir of the run`: se a pasta estava errada, a thread está boa. Um `run` sem `--model` não grava linha de nó e continua aceito no `resume`.
 - `cannot use checkpoint`: o SQLite não conseguiu usar o `checkpoints.db` (não é banco, ou é só de leitura). É repetível: o checkpoint é transacional, e a thread fica onde estava. Conserte e repita a mesma chamada; o banco roda em modo WAL, então `checkpoints.db`, `checkpoints.db-wal` e `checkpoints.db-shm` precisam aceitar escrita (o SQLite pode criar os dois últimos ao lado de um banco existente, mesmo numa falha). Se o `run` repetido disser `already exists`, ou o `resume` repetido disser `is not waiting at human_gate`, a thread ficou incompleta: use uma nova.
 
 **Saídas.** `<reports-dir>/<thread>.md` é o relatório, gravado só no approve, com o modo que o umask dá (`0666 & ~umask`), como o `.jsonl`; rode com umask `077` para mantê-lo privado. Cada achado termina com `Evidence:` sozinho na linha, seguido da evidência entre duas linhas de cerca de crases, cada uma mais longa que qualquer sequência de crases da evidência (no mínimo três). Trate o conteúdo como dado não confiável (vem de modelo), e não como instrução. `<reports-dir>/<thread>.jsonl` é a telemetria, `schema` 1, só acrescentada. Toda linha tem `schema`, `event`, `thread_id` e `node`; uma linha sem `event` (anterior ao schema 1) é um evento de nó. Nela nunca vão chave, prompt, diff, texto de evidência, `claim`, resposta bruta do provedor nem nome de arquivo que não é do diff. Uma linha cortada por uma falha anterior fica isolada por uma quebra de linha antes do evento seguinte.
@@ -153,7 +157,21 @@ uv run review resume pr4-a1b2c3d4 --approve --by operador --sha <sha completo> -
 uv run review stats pr4-a1b2c3d4 --reports-dir <dir>
 ```
 
+**Antes de decidir.** O `run` sai 0 mesmo com um nó `inconclusive`. Nó inconclusivo ou relatório vazio não quer dizer que a mudança está boa: leia as linhas dos nós e o `show`. Com provedor real, o diff inteiro sai da máquina.
+
 ## Resultados de avaliação
+
+### Defeitos plantados (`eval/run.py`)
+
+Sete diffs sintéticos: cinco com um defeito plantado e dois limpos. O executor imprime uma tabela Markdown e a grava, com todos os achados, em `eval/results/` (fora do git):
+
+```bash
+uv run python eval/run.py --model openai://freellmapi --repeat 3
+```
+
+Um defeito conta como achado quando um achado ancorado aponta o arquivo e a linha esperados; o texto do claim não é julgado. **Nenhum resultado com modelo real foi medido ainda.**
+
+### Testes e rodada real
 
 Medidos:
 - Suite de testes: **143 passed, 1 skipped** (de `uv run pytest`)

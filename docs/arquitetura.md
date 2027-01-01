@@ -8,7 +8,7 @@ Base que todo desenho e todo código do projeto seguem. Consolida, em 2026-12-08
 
 - **Grafo** (LangGraph): `load_diff → reviewer → security → adversarial → human_gate → write_report`. O `human_gate` interrompe o grafo, e o `resume` retoma pela thread.
 - **Checkpoint:** SQLite em `<checkpoint-dir>/checkpoints.db`, com a allowlist explícita de tipos da ADR-011.
-- **Provedores** (`model.py`): `fake://<fixture>`, determinístico, e `openai://`, compatível com OpenAI (FreeLLMAPI, ADR-007). Configuração só por ambiente (`REVIEW_BASE_URL`, `REVIEW_API_KEY`, `REVIEW_MODEL`).
+- **Provedores** (`model.py`): `fake://<fixture>`, determinístico, e `openai://`, compatível com OpenAI (FreeLLMAPI, ADR-007). Configuração só por ambiente (`REVIEW_BASE_URL`, `REVIEW_API_KEY`, `REVIEW_MODEL`, `REVIEW_API_TIMEOUT`).
 - **MCP** (`mcp_server.py`): um servidor stdio local e só de leitura, com `read_diff_hunk` (ADR-003).
 - **Saídas:**
   - `<reports-dir>/<thread>.md`: o relatório, só no approve;
@@ -25,7 +25,7 @@ Base que todo desenho e todo código do projeto seguem. Consolida, em 2026-12-08
 | `report.py` (o texto do relatório, com deduplicação; entra na I4, ADR-016) | `state` | `graph`, `nodes`, `cli`, `model` |
 | `graph.py` (montagem do grafo, gate, relatório) | `state`, `report`, `nodes`, `langgraph` | `cli` |
 | `cli.py` (argumentos, saver, telemetria, saídas, `show`) | todos os acima | — |
-| `mcp_server.py` | biblioteca padrão, `mcp` | `graph`, `nodes`, `cli` |
+| `mcp_server.py` | biblioteca padrão, `mcp`, `state` (ADR-028) | `graph`, `nodes`, `cli` |
 
 - O grounding (o que vale como evidência) mora só em `state.py`. Os nós e o relatório chamam `ground`/`keep_grounded` e nunca reimplementam regra.
 - O saver do checkpoint é aberto num só ponto da CLI (ADR-011).
