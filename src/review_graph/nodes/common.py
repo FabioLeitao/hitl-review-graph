@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import sys
 import time
 from collections.abc import Callable
@@ -15,6 +16,8 @@ from review_graph.model import Provider
 from review_graph.state import Finding, file_for_telemetry, ground
 
 MAX_ATTEMPTS = 2
+# Default MCP timeout in seconds, configurable via REVIEW_MCP_TIMEOUT env var
+MCP_TIMEOUT = float(os.environ.get("REVIEW_MCP_TIMEOUT", "30.0"))
 
 
 class FindingModel(BaseModel):
@@ -76,7 +79,7 @@ async def _call_mcp_read_diff_hunk(diff_path: str, file: str, line: int) -> str 
                 try:
                     result = await asyncio.wait_for(
                         session.call_tool("read_diff_hunk", {"file": file, "line": line}),
-                        timeout=30.0,
+                        timeout=MCP_TIMEOUT,
                     )
                 except TimeoutError:
                     error = "read_diff_hunk timed out"
