@@ -66,31 +66,41 @@ class Diff:
         hunks: dict[str, list[tuple[int, str]]] = {}
         current_file: str | None = None
         current_line = 0
+        # Lines the current hunk still owes, from its header. While any is left, a line is
+        # content, even one that looks like a header ("+++ x" is the added line "++ x").
+        old_left = new_left = 0
 
-        # Split only on '\n', keeping the delimiter
-        lines = self.content.split("\n")
-        for i, line in enumerate(lines):
-            # Add back the '\n' except for the last line if it doesn't end with '\n'
-            if i < len(lines) - 1 or self.content.endswith("\n"):
-                line = line + "\n"
-
-            if line.startswith("+++ ") and not line.startswith("+++ /dev/null"):
-                current_file = line[4:].strip()
-                if current_file.startswith("b/"):
-                    current_file = current_file[2:]
-                hunks[current_file] = []
-                current_line = 0
-            elif line.startswith("@@ "):
-                # Parse hunk header: @@ -old_start,old_count +new_start,new_count @@
-                match = re.match(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@", line)
-                if match and current_file:
-                    current_line = int(match.group(1))
-            elif current_file and not line.startswith(("--- ", "+++ ")):
-                # Only count added or context lines for line numbers
-                if line.startswith(("+", " ")):
-                    hunks[current_file].append((current_line, line[1:].rstrip("\n")))
+        for line in self.content.removesuffix("\n").split("\n"):
+            if line.startswith("diff --git "):
+                # Never hunk content, which starts with "+", "-", " " or "\\".
+                current_file = None
+                old_left = new_left = 0
+                continue
+            if old_left <= 0 and new_left <= 0:
+                if line.startswith("+++ "):
+                    current_file = None
+                    if not line.startswith("+++ /dev/null"):
+                        current_file = line[4:].strip().removeprefix("b/")
+                        hunks[current_file] = []
+                        current_line = 0
+                    continue
+                if line.startswith("--- "):
+                    continue
+            match = re.match(r"^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@", line)
+            if match:
+                current_line = int(match.group(2))
+                old_left = int(match.group(1) or 1)
+                new_left = int(match.group(3) or 1)
+                continue
+            if line.startswith("-"):
+                old_left -= 1
+            elif line.startswith(("+", " ")):
+                new_left -= 1
+                if line.startswith(" "):
+                    old_left -= 1
+                if current_file:
+                    hunks[current_file].append((current_line, line[1:]))
                     current_line += 1
-                # Removed lines (-) don't advance new file line number
 
         return hunks
 

@@ -3,10 +3,8 @@
 Only the CLI, its stdout/stderr/exit code and the files of the reports and checkpoint
 dirs are used. No network: the provider is always `fake://`.
 
-The two `_guard` tests pass on `main`: the refusal with --reject (A-I6-4, without the
-reports dir suffix) and the characters next to the new ranges (A-I6-5). Preparation steps
-that already work on `main` fail with `pytest.fail` (via `prep`), never with AssertionError,
-so a broken setup is a hard failure and not an "expected failure" (docs/arquitetura.md, ADR-008).
+Every test passes on `main`. Preparation steps fail with `pytest.fail` (via `prep`), never
+with AssertionError, so a broken setup is not taken for a contract failure.
 """
 
 from __future__ import annotations
@@ -27,8 +25,7 @@ INVISIBLE_FIXTURE = FIXTURES_DIR / "fake_model_invisible.json"
 
 # The claim of fake_model_invisible.json (escapes only, never the raw characters here):
 # the characters that I6.3 adds to the class of `show`, then their neighbours outside it.
-# U+E0000 is expected escaped because ADR-024 takes the whole tag block; open question 1 of
-# docs/desenho/I6.md may still exclude it, and then it moves out of these two tuples.
+# U+E0000 is escaped with the whole tag block (ADR-024, ADR-027).
 INVISIBLE_CHARS = (
     "\U000e0000",
     "\U000e0001",
@@ -57,27 +54,29 @@ INVISIBLE_ESCAPED = (
     "\\u3164",
     "\\uffa0",
 )
-# Below each new range (above, for U+FFF9-U+FFFB), then above each of the others.
+# Right outside each range of ADR-024 as completed by ADR-027, below and above.
 NEIGHBOUR_CHARS = (
     "\ufffc",
-    "\u180d",
+    "\uffef",
+    "\u180a",
     "\u034e",
     "\u115e",
     "\u3163",
     "\uff9f",
-    "\u180f",
+    "\u1810",
     "\u0350",
     "\u1161",
     "\u3165",
     "\uffa1",
-    "\U000e0080",
+    "\U000dffff",
+    "\U000e1000",
 )
 
 
 def cli(args: list[str], raw_newlines: bool = False) -> subprocess.CompletedProcess:
     """The CLI in a subprocess, without any provider configuration from the machine.
 
-    With `raw_newlines`, stdout keeps its \r: text mode would translate it to \n.
+    With `raw_newlines`, stdout keeps its CR: text mode would translate it to LF.
     """
     env = os.environ.copy()
     for var in ("REVIEW_API_KEY", "REVIEW_BASE_URL", "REVIEW_MODEL", "LANGGRAPH_STRICT_MSGPACK"):
@@ -91,6 +90,7 @@ def cli(args: list[str], raw_newlines: bool = False) -> subprocess.CompletedProc
         timeout=120,
     )
     stdout = res.stdout.decode("utf-8")
+    stdout = stdout.replace(os.linesep, "\n")
     if not raw_newlines:
         stdout = stdout.replace("\r\n", "\n").replace("\r", "\n")
     stderr = res.stderr.decode("utf-8")

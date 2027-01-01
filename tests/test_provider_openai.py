@@ -9,10 +9,18 @@ import socket
 import threading
 from contextlib import closing
 from pathlib import Path
+from unittest import mock
 
 import pytest
 
 from review_graph.model import OpenAIProvider, ProviderError, load_provider
+
+
+@pytest.fixture(autouse=True)
+def _restore_environ():
+    """The tests below write to ``os.environ``; nothing leaks to the next one."""
+    with mock.patch.dict(os.environ):
+        yield
 
 
 def find_free_port() -> int:

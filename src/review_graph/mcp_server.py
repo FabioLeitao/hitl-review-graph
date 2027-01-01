@@ -12,36 +12,11 @@ from mcp.server.stdio import stdio_server
 from mcp.shared.exceptions import McpError
 from mcp.types import ErrorData, TextContent, Tool
 
+from review_graph.state import Diff
+
 # Global diff content loaded from the synthetic diff file
 _diff_content: str = ""
 _file_hunks: dict[str, list[tuple[int, str]]] = {}
-
-
-def parse_diff(content: str) -> dict[str, list[tuple[int, str]]]:
-    """Parse diff into file -> list of (line_number, line_content)."""
-    import re
-
-    hunks: dict[str, list[tuple[int, str]]] = {}
-    current_file: str | None = None
-    current_line = 0
-
-    for line in content.splitlines(keepends=True):
-        if line.startswith("+++ ") and not line.startswith("+++ /dev/null"):
-            current_file = line[4:].strip()
-            if current_file.startswith("b/"):
-                current_file = current_file[2:]
-            hunks[current_file] = []
-            current_line = 0
-        elif line.startswith("@@ "):
-            match = re.match(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@", line)
-            if match and current_file:
-                current_line = int(match.group(1))
-        elif current_file and not line.startswith(("--- ", "+++ ")):
-            if line.startswith(("+", " ")):
-                hunks[current_file].append((current_line, line[1:].rstrip("\n")))
-                current_line += 1
-
-    return hunks
 
 
 def read_diff_hunk(file: str, line: int) -> str | None:
@@ -73,7 +48,7 @@ def main() -> int:
     global _diff_content, _file_hunks
 
     try:
-        _diff_content = Path(args.diff).read_text()
+        _diff_content = Path(args.diff).read_text(encoding="utf-8")
     except FileNotFoundError:
         sys.stderr.write(f"Diff file not found: {args.diff}\n")
         return 1
@@ -81,7 +56,7 @@ def main() -> int:
         sys.stderr.write(f"Failed to read diff file: {exc}\n")
         return 1
 
-    _file_hunks = parse_diff(_diff_content)
+    _file_hunks = Diff(_diff_content)._file_hunks
 
     server = Server("read_diff_hunk_server")
 

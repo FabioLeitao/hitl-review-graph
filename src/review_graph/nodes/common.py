@@ -60,7 +60,7 @@ async def _call_mcp_read_diff_hunk(diff_path: str, file: str, line: int) -> str 
     """Call the MCP server's read_diff_hunk tool via stdio client.
 
     Returns the hunk text, or None if not found. Raises McpCallError when the
-    tool reports isError or times out.
+    tool reports isError, the server fails or the deadline passes.
     """
     from mcp import ClientSession, StdioServerParameters
     from mcp.client.stdio import stdio_client
@@ -73,24 +73,23 @@ async def _call_mcp_read_diff_hunk(diff_path: str, file: str, line: int) -> str 
     error: str | None = None
     text: str | None = None
     try:
-        async with stdio_client(params) as (read, write):
-            async with ClientSession(read, write) as session:
-                await session.initialize()
-                try:
-                    result = await asyncio.wait_for(
-                        session.call_tool("read_diff_hunk", {"file": file, "line": line}),
-                        timeout=MCP_TIMEOUT,
-                    )
-                except TimeoutError:
-                    error = "read_diff_hunk timed out"
-                else:
+        # The deadline covers the server startup and the handshake too.
+        async with asyncio.timeout(MCP_TIMEOUT):
+            async with stdio_client(params) as (read, write):
+                async with ClientSession(read, write) as session:
+                    await session.initialize()
+                    result = await session.call_tool("read_diff_hunk", {"file": file, "line": line})
                     if result.isError:
                         error = "read_diff_hunk returned an error"
                     elif result.content:
                         text = "".join(getattr(c, "text", "") for c in result.content)
-    except BaseExceptionGroup as eg:
+    except TimeoutError:
+        raise McpCallError("read_diff_hunk timed out") from None
+    except ExceptionGroup as eg:
         # anyio wraps failures inside the client context in an ExceptionGroup.
         raise McpCallError(f"read_diff_hunk failed: {type(eg.exceptions[0]).__name__}") from None
+    except Exception as exc:
+        raise McpCallError(f"read_diff_hunk failed: {type(exc).__name__}") from None
     if error is not None:
         raise McpCallError(error)
     return text
