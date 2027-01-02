@@ -3,7 +3,7 @@
 Only the CLI, its exit code/stdout and the files of the reports dir are used.
 No network: the provider is always `fake://`.
 
-A-I7.1-5 is [guarda].
+A-I7.1-5 is [guarda]. A-I7.1-6 and A-I7.1-7 (second PR: fenced answers) are [novo].
 Preparation steps fail with `pytest.fail` (via `prep`), never with AssertionError.
 """
 
@@ -27,6 +27,10 @@ OFF_SCHEMA_FIXTURE = FIXTURES_DIR / "fake_model_i71_off_schema.json"
 # In the invalid reviewer answer of both I7.1 fixtures. Bare ASCII, so JSON never escapes it.
 MARKER = "I71MARKERZQ"
 NODES = ("reviewer", "security", "adversarial")
+
+pending = pytest.mark.xfail(
+    strict=True, raises=AssertionError, reason="pendente: tarefa I7.1 (segundo PR)"
+)
 
 
 def cli(args: list[str]) -> subprocess.CompletedProcess:
@@ -141,3 +145,41 @@ def test_A_I7_1_5_stats_accepts_jsonl_without_the_new_keys(tmp_path: Path) -> No
         ("security", "1", "ok"),
         ("adversarial", "1", "ok"),
     ], old.stdout
+
+
+def fenced_fixture(base: Path, source: Path, nodes: tuple[str, ...]) -> Path:
+    """A copy of `source` where the answers of `nodes` are wrapped in a Markdown json fence."""
+    data = json.loads(source.read_text(encoding="utf-8"))
+    for node in nodes:
+        answer = json.dumps(data["responses"][node])
+        data["responses"][node] = f"```json\n{answer}\n```"
+    fixture = base / "fake_model_i71_fenced.json"
+    fixture.write_text(json.dumps(data), encoding="utf-8")
+    return fixture
+
+
+@pending
+def test_A_I7_1_6_valid_fenced_answer_is_accepted(tmp_path: Path) -> None:
+    reports = review(tmp_path, fenced_fixture(tmp_path, APPROVE_FIXTURE, NODES))
+    lines = node_lines(read_text(reports / "t.jsonl"))
+    for node in NODES:
+        line = lines[node]
+        assert line.get("result") == "ok", line
+        assert "reason" in line, line
+        assert line["reason"] is None, line
+        assert line.get("attempts") == 1, line
+    # The accepted answer is the one inside the fence: its finding reaches the report.
+    report = read_text(reports / "t.md")
+    assert "SQL injection via f-string" in report, report
+
+
+@pending
+def test_A_I7_1_7_fenced_answer_off_schema(tmp_path: Path) -> None:
+    fixture = fenced_fixture(tmp_path, OFF_SCHEMA_FIXTURE, ("reviewer",))
+    jsonl = read_text(review(tmp_path, fixture) / "t.jsonl")
+    line = node_lines(jsonl)["reviewer"]
+    if line["result"] != "inconclusive":
+        pytest.fail(f"preparation: reviewer is not inconclusive: {line}")
+    assert line.get("reason") == "schema_mismatch", line
+    assert line.get("response_shape") == "fenced", line
+    assert MARKER not in jsonl
