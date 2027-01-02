@@ -11,6 +11,7 @@
 | 8 | 2027-01-02 09:54 | US$ 0,07 (39 chamadas claude-sonnet-5-6 sem preço, fora do total) | nada mesclado; piloto do gate HITL, #72 aberta |
 | 9 | 2027-01-02 10:56 | US$ 0,18 (sessão sem agente 0,14; QA 0,03; cyber 0,01; claude-sonnet-5-6 e claude-opus-5-6 sem preço, fora do total) | #73 mesclado; #74 aberto; OpenCode e Hermes US$ 0 |
 | 10 | 2027-01-02 12:00 | US$ 0,00 (claude-sonnet-5-6 e claude-opus-5-6 sem preço, fora do total) | #74 mesclado |
+| 11 | 2027-01-02 14:16 | US$ 0,21 (I7.1 0,12; sem tarefa 0,09; claude-sonnet-5-6 e claude-opus-5-6 sem preço, fora do total) | #76 e #77 mesclados; #72 fechada |
 
 ## Rodada 4, desde 2026-12-08T15:56 UTC
 US$ 70,48. Por tarefa: I3 25,71 · I4 17,61 · coordenação 11,12 · I4.12 5,11 · I5 3,21 · outros 7,72. Entregas: I3 (integração com o PA, E-I3-1 real passou), I4 (épico de 11 issues), I4.12. Externos: OpenCode no Auto (US$ 0). Chamou a atenção: I3 com três ciclos de revisão em risco alto; incidentes de índice compartilhado no clone. Evento: #5 issuecomment-7534938247.
@@ -40,3 +41,7 @@ US$ 0,18 (sem agente 0,14; qa-senior 0,03; cyber-senior 0,01), fora 122 chamadas
 ## Rodada 10, 2027-01-02
 
 US$ 0,00 nos modelos com preço; fora do total, 45 chamadas do claude-sonnet-5-6 e 30 do claude-opus-5-6. #74 mesclado. Externos US$ 0.
+
+## Rodada 11, desde 2027-01-02 14:16
+
+Total US$ 0,21 (sessão sem agente 0,21). Por tarefa: I7.1 0,12; sem tarefa 0,09. Sem preço: claude-sonnet-5-6 (84 chamadas), claude-opus-5-6 (46). Entregas: #76 e #77; I7.2 (#78) aberta. Chamou a atenção: o grosso do gasto é dos modelos sem preço; OpenCode ficou preso esperando o gate.
