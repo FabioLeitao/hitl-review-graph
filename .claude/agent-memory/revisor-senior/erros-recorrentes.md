@@ -47,6 +47,8 @@ metadata:
 - Exceção lançada **dentro** do `async with stdio_client(...)`/`ClientSession(...)` sai embrulhada em `ExceptionGroup` (task group do anyio 4). Um `except MinhaErro` fora deles não a pega. O MCP é chamado sobre os achados crus do modelo, antes do `keep_grounded`, então um `file="../x"` inventado dispara o caminho de erro.
 
 ## Provedor HTTP (`urllib`)
+- Chamada que pode falhar dentro de um `except` (`e.read()` no `HTTPError`) escapa dos `except` irmãos e troca a causa registrada. O `urllib` só embrulha em `URLError` a falha do envio: na leitura sobem `TimeoutError`, `RemoteDisconnected` e `IncompleteRead`.
+- Motivo em categoria fechada, criado para diagnóstico: liste as causas reais que caem na mesma categoria. Resposta vazia, cerca markdown, prosa e JSON truncado são todos `json_invalid` no pydantic.
 - O `urllib` segue 301/302/303 de um POST copiando o `Authorization` para qualquer host. Exemplos com `http://` mandam o Bearer em texto aberto.
 
 ## Empacotamento (sdist do hatchling)
