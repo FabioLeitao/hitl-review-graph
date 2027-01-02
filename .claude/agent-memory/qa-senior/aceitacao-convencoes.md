@@ -34,3 +34,4 @@ que não está nele.
 - Claim/fixture com caractere ou quebra especial: derive do quickstart em `tmp_path` ou gere o JSON em ASCII (fora do BMP vira par substituto). Leia o `.md` por `read_bytes().decode()`; `text=True`/`read_text` traduzem `\r` em `\n`.
 - `file` com quebra de linha não é observável de fora: o grounding descarta o achado antes do relatório.
 - `scripts/check-all.sh` não roda o `lint-here` (pyright): rode os dois; o pyright só aparece no `lint-here`.
+- Chave nova que vale `null` (I7.1): `e.get(k) is None` passa antes da implementação. Assevere `k in e` e depois o valor. Guarda de "arquivo antigo": gere pela CLI, remova as chaves novas e compare o stdout inteiro, para o teste seguir valendo depois do dev.
