@@ -22,3 +22,4 @@ Dev externo: opencode (correções de código; desenhos de risco baixo e padrão
 - Preparação mecânica da versão (CHANGELOG, contagem nos READMEs, metadados do pyproject, `uv build` + `twine check`) vai ao OpenCode.
 - A contagem de testes sai do log do CI do commit base; não se roda a suíte de novo para diff só de docs/metadados.
 - O builder-senior fica com build, twine, tag assinada e Release.
+Revisão HITL: hitl-review-graph
