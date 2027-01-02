@@ -272,5 +272,5 @@ As ADR-001 a ADR-007 são as decisões que estavam nos desenhos `docs/desenho/4.
 
 - **Data:** 2027-01-02 · **Status:** aceita · **Decidiu:** project-manager, no desenho I7.1 (#72)
 - **Contexto:** o nó guardava `str(exc)` e o descartava; nem o `.jsonl` nem o `.md` diziam a causa. A mensagem do `ValidationError` ecoa a resposta do modelo, que pode conter o diff.
-- **Decisão:** grava-se só a categoria (`reason`) e o `last_model` do provedor (`served_model`), sem controles e cortado em 200.
+- **Decisão:** grava-se só a categoria (`reason`) e o `last_model` do provedor (`served_model`), sem controles e cortado em 200. Em `invalid_json` e `schema_mismatch`, grava-se ainda a forma (`response_shape`) e o tamanho (`response_len`) da resposta, sem o texto.
 - **Consequências:** a causa é legível sem guardar a resposta crua. O `schema` do `.jsonl` continua 1.
