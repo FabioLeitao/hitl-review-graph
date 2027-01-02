@@ -297,12 +297,13 @@ def test_D_I7_1_1_classify_error_closed_categories() -> None:
     cases = [
         (validation("not json"), "invalid_json"),
         (validation('{"findings": 1}'), "schema_mismatch"),
-        (ProviderError("HTTP 500"), "http_error"),
+        (ProviderError("HTTP 500"), "http_500"),
+        (ProviderError("HTTP 429"), "http_429"),
         (ProviderError("network error"), "network_error"),
         (ProviderError("redirect refused"), "redirect_refused"),
         (ProviderError("invalid response format: x"), "bad_response"),
         (ProviderError("null content in response"), "bad_response"),
-        (ProviderError("unexpected error: TimeoutError"), "unexpected_error"),
+        (ProviderError("unexpected error: TimeoutError"), "timeout"),
         (RuntimeError("boom"), "unexpected_error"),
     ]
     for exc, expected in cases:
@@ -336,7 +337,7 @@ def test_D_I7_1_3_served_model_sanitized_and_optional() -> None:
         call_node_model("reviewer", "p", Serving('{"findings": []}', "m-1")).served_model == "m-1"
     )
     assert call_node_model("reviewer", "p", Serving("not json", "m-2")).served_model == "m-2"
-    dirty = Serving('{"findings": []}', "a\nb" + "x" * 300)
+    dirty = Serving('{"findings": []}', "a\nb\u0085\u2028\u202e" + "x" * 300)
     assert call_node_model("reviewer", "p", dirty).served_model == ("ab" + "x" * 300)[:200]
     assert call_node_model("reviewer", "p", lambda n, p: '{"findings": []}').served_model is None
 
@@ -351,3 +352,35 @@ def test_D_I7_1_4_metrics_carry_keys_without_error_text() -> None:
     assert update["metrics"]["security"]["reason"] == "invalid_json"
     assert update["metrics"]["security"]["served_model"] is None
     assert "MARKER-9f3" not in repr(update)
+
+
+@pytest.mark.parametrize(
+    "body, reason",
+    [
+        ('{"choices": null}', "bad_response"),
+        ('{"choices": [{"message": null}]}', "bad_response"),
+        ("[]", "bad_response"),
+        ('{"choices": [{"message": {"content": ["x"]}}]}', "bad_response"),
+        ('{"choices": [{"message": {"content": "{\\"findings\\": []}"}}]}', None),
+    ],
+)
+def test_D_I7_1_7_openai_provider_reason_and_served_model(body: str, reason: str | None) -> None:
+    import io
+
+    from review_graph.model import OpenAIProvider
+    from review_graph.nodes.common import call_node_model
+
+    class Response(io.BytesIO):
+        status = 200
+
+    class Opener:
+        def open(self, req: object, timeout: float) -> Response:
+            return Response(
+                ('{"model": "served-1", ' + body[1:] if body != "[]" else body).encode()
+            )
+
+    provider = OpenAIProvider("http://localhost", "k", "auto", "openai://localhost")
+    provider._opener = Opener()  # type: ignore[assignment]
+    outcome = call_node_model("reviewer", "p", provider)
+    assert outcome.reason == reason
+    assert outcome.served_model == (None if body == "[]" else "served-1")

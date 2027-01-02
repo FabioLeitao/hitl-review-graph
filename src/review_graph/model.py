@@ -126,8 +126,10 @@ class OpenAIProvider:
             content = data["choices"][0]["message"]["content"]
             if content is None:
                 raise ProviderError("null content in response")
+            if not isinstance(content, str):
+                raise ProviderError("invalid response format: content is not a string")
             return content
-        except (KeyError, IndexError) as e:
+        except (KeyError, IndexError, TypeError) as e:
             raise ProviderError(f"invalid response format: {e}") from None
 
 

@@ -126,12 +126,14 @@ Evento de nó (`run`, um por nó, na ordem do grafo):
 ```json
 {"schema": 1, "event": "node", "thread_id": "pr4-a1b2c3d4", "node": "reviewer",
  "model": "openai://host/path", "attempts": 1, "latency_ms": 3500, "tokens": 2500,
- "result": "ok", "kept": 2, "dropped": 1,
+ "result": "ok", "reason": null, "served_model": "model-name", "kept": 2, "dropped": 1,
  "reanchored": [{"file": "src/auth.py", "line_reported": 13, "line": 14}],
  "dropped_findings": [{"file": "src/auth.py", "line": 40, "severity": "high",
                        "reason": "line_out_of_tolerance", "evidence_len": 37, "matches_at": [14]}],
  "mcp_tool_calls": [{"tool": "read_diff_hunk", "file": "src/auth.py", "line": 13, "result": "found"}]}
 ```
+
+`reason` é `null` no `ok`; no `inconclusive` é uma categoria fechada da última tentativa: `invalid_json`, `schema_mismatch`, `http_<status>`, `http_error`, `timeout`, `network_error`, `redirect_refused`, `bad_response` ou `unexpected_error`, nunca o texto do erro. `served_model` é o modelo que o gateway diz ter servido, ou `null`. Linhas gravadas antes dessas chaves existirem não as têm.
 
 `reanchored`, `dropped_findings` e `mcp_tool_calls` são sempre listas. `tokens` é a soma de `usage.total_tokens` das tentativas do nó, ou `null`. `dropped_findings[].reason` é um destes: `file_not_in_diff`, `evidence_too_short`, `evidence_not_in_diff`, `line_out_of_tolerance`, `ambiguous_anchor`; `line` é a linha informada pelo modelo, e `matches_at`, as linhas onde a evidência casa. Quando o `file` informado pelo modelo não é um arquivo do diff, `dropped_findings[]` e `mcp_tool_calls[]` levam `"file": null` e `file_len` (o tamanho do nome) no lugar do nome; a presença de `file_len` indica que o `file` é nulo.
 

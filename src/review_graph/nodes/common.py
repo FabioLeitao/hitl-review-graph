@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import asyncio
 import os
-import re
 import sys
 import time
+import unicodedata
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Literal
@@ -106,17 +106,17 @@ def _last_tokens(model: Provider) -> int | None:
     return value
 
 
-_CONTROL_CHARS = re.compile(r"[\x00-\x1f\x7f]")
-
-
 def classify_error(exc: Exception) -> str:
     """Closed category for a failed attempt; never the exception text (it may echo the diff)."""
     if isinstance(exc, ValidationError):
         return "invalid_json" if exc.errors()[0]["type"] == "json_invalid" else "schema_mismatch"
     if isinstance(exc, ProviderError):
         message = str(exc)
-        if message.startswith("HTTP "):
-            return "http_error"
+        status = message.removeprefix("HTTP ")
+        if status != message:
+            return f"http_{status}" if status.isdigit() else "http_error"
+        if message == "unexpected error: TimeoutError":
+            return "timeout"
         if message == "network error":
             return "network_error"
         if message == "redirect refused":
@@ -127,11 +127,14 @@ def classify_error(exc: Exception) -> str:
 
 
 def _served_model(model: Provider) -> str | None:
-    """The provider's ``last_model``, without control characters, cut at 200."""
+    """The provider's ``last_model``, cut at 200, without control, format or line characters."""
     value = getattr(model, "last_model", None)
     if not isinstance(value, str):
         return None
-    return _CONTROL_CHARS.sub("", value)[:200] or None
+    clean = "".join(
+        ch for ch in value if unicodedata.category(ch)[0] != "C" and ch not in "\u2028\u2029"
+    )
+    return clean[:200] or None
 
 
 def call_node_model(
