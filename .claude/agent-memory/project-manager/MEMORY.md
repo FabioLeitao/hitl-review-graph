@@ -7,3 +7,4 @@
 
 - [Ritual do PM](feedback-ritual-pm.md) — custo, custos.md, memória e push antes de clear/compact
 - [Recomendação não para a fila](feedback-recomendacao-nao-para.md) — corrigir na hora, numa leva só
+- [Sem toil](feedback-sem-toil.md) — rodar eu mesmo; revisão real é labop-review, nunca pedir chave
