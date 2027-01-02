@@ -83,7 +83,8 @@ def node_lines(jsonl: str) -> dict[str, dict]:
 def assert_inconclusive_with_reason(base: Path, fixture: Path, reason: str) -> None:
     jsonl = read_text(review(base, fixture) / "t.jsonl")
     line = node_lines(jsonl)["reviewer"]
-    assert line["result"] == "inconclusive"
+    if line["result"] != "inconclusive":
+        pytest.fail(f"preparation: reviewer is not inconclusive: {line}")
     assert "reason" in line, line
     assert line["reason"] == reason
     assert "served_model" in line, line
@@ -104,8 +105,11 @@ def test_A_I7_1_2_schema_mismatch_reason_in_jsonl(tmp_path: Path) -> None:
 @pending
 def test_A_I7_1_3_reason_in_markdown_report(tmp_path: Path) -> None:
     report = read_text(review(tmp_path, NOT_JSON_FIXTURE) / "t.md")
+    lines = report.split("\n")
     expected = "- reviewer: inconclusive (attempts: 2, reason: invalid_json)"
-    assert expected in report.split("\n"), report
+    assert expected in lines, report
+    for ok_line in ("- security: ok (attempts: 1)", "- adversarial: ok (attempts: 1)"):
+        assert ok_line in lines, report
     assert MARKER not in report
 
 
@@ -114,7 +118,8 @@ def test_A_I7_1_4_ok_node_has_null_reason(tmp_path: Path) -> None:
     lines = node_lines(read_text(review(tmp_path, APPROVE_FIXTURE) / "t.jsonl"))
     for node in NODES:
         line = lines[node]
-        assert line["result"] == "ok", line
+        if line["result"] != "ok":
+            pytest.fail(f"preparation: {node} is not ok: {line}")
         assert "reason" in line, line
         assert line["reason"] is None, line
 
