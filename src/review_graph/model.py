@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import contextlib
+import http.client
 import json
 import os
 import urllib.error
@@ -105,11 +107,14 @@ class OpenAIProvider:
                     raise ProviderError(f"HTTP {resp.status}")
                 body = resp.read().decode("utf-8")
         except urllib.error.HTTPError as e:
-            e.read()  # consume body to avoid resource warning
+            with contextlib.suppress(Exception):  # a broken body must not hide the status
+                e.read()  # consume body to avoid resource warning
             raise ProviderError(f"HTTP {e.code}") from None
         except urllib.error.URLError as e:
             if isinstance(e.reason, TimeoutError):  # connect or send timeout
                 raise ProviderError("unexpected error: TimeoutError") from None
+            raise ProviderError("network error") from None
+        except (ConnectionError, http.client.HTTPException):
             raise ProviderError("network error") from None
         except ProviderError:
             raise  # Re-raise ProviderError (e.g., redirect refused) without wrapping

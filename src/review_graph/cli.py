@@ -142,6 +142,8 @@ def node_event(thread_id: str, node: str, model_spec: str | None, result: dict) 
         "result": result.get("decisions", {}).get(node, "inconclusive"),
         "reason": metrics.get("reason"),
         "served_model": metrics.get("served_model"),
+        "response_shape": metrics.get("response_shape"),
+        "response_len": metrics.get("response_len"),
         "kept": metrics.get("kept", 0),
         "dropped": metrics.get("dropped", 0),
         "reanchored": list(metrics.get("reanchored", [])),

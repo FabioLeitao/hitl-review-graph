@@ -448,3 +448,44 @@ def test_D_I7_1_9_served_model_does_not_survive_a_failed_call() -> None:
     provider = _provider('{"model": "served-1", "choices": null}', error)
     outcome = call_node_model("reviewer", "p", provider)
     assert (outcome.reason, outcome.served_model) == ("http_500", None)
+
+
+def test_D_I7_1_10_shape_and_length_of_unusable_response() -> None:
+    from review_graph.nodes.common import call_node_model
+
+    cases = [
+        ("  ", "empty"),
+        ("```json\n{}\n```", "fenced"),
+        ('{"findings": [', "truncated"),
+        ('{"findings": 1}', "json_like"),
+        ("I found nothing.", "prose"),
+    ]
+    for text, shape in cases:
+        outcome = call_node_model("reviewer", "p", lambda n, p, t=text: t)
+        assert (outcome.response_shape, outcome.response_len) == (shape, len(text))
+    ok = call_node_model("reviewer", "p", lambda n, p: '{"findings": []}')
+    assert (ok.response_shape, ok.response_len) == (None, None)
+
+
+def test_D_I7_1_11_broken_error_body_and_dropped_connection() -> None:
+    import http.client
+    import urllib.error
+    from email.message import Message
+
+    from review_graph.nodes.common import call_node_model
+
+    class Broken:
+        def read(self, *args: object) -> bytes:
+            raise ConnectionResetError
+
+        def close(self) -> None:
+            pass
+
+    cases = [
+        (urllib.error.HTTPError("u", 504, "m", Message(), Broken()), "http_504"),  # type: ignore[arg-type]
+        (http.client.RemoteDisconnected("closed"), "network_error"),
+        (http.client.IncompleteRead(b""), "network_error"),
+    ]
+    for error, expected in cases:
+        outcome = call_node_model("reviewer", "p", _provider(error, error))
+        assert outcome.reason == expected, repr(error)

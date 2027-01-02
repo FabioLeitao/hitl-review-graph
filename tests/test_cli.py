@@ -716,6 +716,8 @@ VULNERABLE_DIFF = ROOT / "examples" / "vulnerable.diff"
 QUICKSTART = ROOT / "examples" / "fake_model_quickstart.json"
 NODES = ("reviewer", "security", "adversarial")
 NODE_EVENT_KEYS = {
+    "response_shape",
+    "response_len",
     "reason",
     "served_model",
     "schema",

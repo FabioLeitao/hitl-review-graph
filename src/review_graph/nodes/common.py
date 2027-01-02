@@ -47,6 +47,8 @@ class NodeOutcome:
     error: str | None
     reason: str | None = None
     served_model: str | None = None
+    response_shape: str | None = None
+    response_len: int | None = None
     tokens: int | None = None
 
 
@@ -126,6 +128,18 @@ def classify_error(exc: Exception) -> str:
     return "unexpected_error"
 
 
+def response_shape(response: str) -> str:
+    """Closed category for the form of an unusable response; never its text."""
+    text = response.strip()
+    if not text:
+        return "empty"
+    if text.startswith("```"):
+        return "fenced"
+    if text[0] in "{[":
+        return "json_like" if text[-1] in "}]" else "truncated"
+    return "prose"
+
+
 def _served_model(model: Provider) -> str | None:
     """The provider's ``last_model``, cut at 200, without control, format or line characters."""
     value = getattr(model, "last_model", None)
@@ -151,6 +165,8 @@ def call_node_model(
     total_latency = 0.0
     error: str | None = None
     reason: str | None = None
+    shape: str | None = None
+    length: int | None = None
     tokens: int | None = None
 
     def add_tokens() -> None:
@@ -161,6 +177,8 @@ def call_node_model(
 
     for attempt in range(1, MAX_ATTEMPTS + 1):
         started = clock()
+        shape = length = None
+        response = ""
         try:
             response = model(node, prompt)
             outcome = NodeResponse.model_validate_json(response)
@@ -180,6 +198,8 @@ def call_node_model(
             total_latency += (clock() - started) * 1000
             add_tokens()
             reason = classify_error(exc)
+            if isinstance(exc, ValidationError):
+                shape, length = response_shape(response), len(response)
             error = str(exc)
 
     return NodeOutcome(
@@ -190,6 +210,8 @@ def call_node_model(
         error=error,
         reason=reason,
         served_model=_served_model(model),
+        response_shape=shape,
+        response_len=length,
         tokens=tokens,
     )
 
@@ -245,6 +267,8 @@ def make_model_node(
                 "tokens": outcome.tokens,
                 "reason": outcome.reason,
                 "served_model": outcome.served_model,
+                "response_shape": outcome.response_shape,
+                "response_len": outcome.response_len,
                 "kept": len(grounding.kept),
                 "dropped": len(grounding.dropped),
                 "reanchored": grounding.reanchored,

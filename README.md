@@ -126,14 +126,14 @@ Node event (`run`, one per node, in graph order):
 ```json
 {"schema": 1, "event": "node", "thread_id": "pr4-a1b2c3d4", "node": "reviewer",
  "model": "openai://host/path", "attempts": 1, "latency_ms": 3500, "tokens": 2500,
- "result": "ok", "reason": null, "served_model": "model-name", "kept": 2, "dropped": 1,
+ "result": "ok", "reason": null, "served_model": "model-name", "response_shape": null, "response_len": null, "kept": 2, "dropped": 1,
  "reanchored": [{"file": "src/auth.py", "line_reported": 13, "line": 14}],
  "dropped_findings": [{"file": "src/auth.py", "line": 40, "severity": "high",
                        "reason": "line_out_of_tolerance", "evidence_len": 37, "matches_at": [14]}],
  "mcp_tool_calls": [{"tool": "read_diff_hunk", "file": "src/auth.py", "line": 13, "result": "found"}]}
 ```
 
-`reason` is `null` on `ok`; on `inconclusive` it is a closed category of the last attempt: `invalid_json`, `schema_mismatch`, `http_<status>`, `http_error`, `timeout`, `network_error`, `redirect_refused`, `bad_response` or `unexpected_error`, never the error text. `served_model` is the model the gateway says it served, or `null`. Lines written before these keys existed do not have them.
+`reason` is `null` on `ok`; on `inconclusive` it is a closed category of the last attempt: `invalid_json`, `schema_mismatch`, `http_<status>`, `http_error`, `timeout`, `network_error`, `redirect_refused`, `bad_response` or `unexpected_error`, never the error text. `served_model` is the model the gateway says it served, or `null`. Lines written before these keys existed do not have them. For `invalid_json` and `schema_mismatch`, `response_shape` (`empty`, `fenced`, `truncated`, `json_like` or `prose`) and `response_len` describe the response without its text; otherwise both are `null`.
 
 `reanchored`, `dropped_findings` and `mcp_tool_calls` are always lists. `tokens` is the sum of `usage.total_tokens` over the node's attempts, or `null`. `dropped_findings[].reason` is one of `file_not_in_diff`, `evidence_too_short`, `evidence_not_in_diff`, `line_out_of_tolerance`, `ambiguous_anchor`; `line` is the line the model reported and `matches_at` the lines where the evidence does match. When the `file` the model reported is not a file of the diff, `dropped_findings[]` and `mcp_tool_calls[]` carry `"file": null` and `file_len` (its length) instead of the name; the presence of `file_len` means `file` is null.
 
