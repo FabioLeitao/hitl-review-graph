@@ -1,4 +1,4 @@
-- [Estado das rodadas](rodada-em-andamento.md) — rodada 9 fechada; #74 (I7.1) espera o operador
+- [Estado das rodadas](rodada-em-andamento.md) — rodada 10 fechada; #72 espera execução real do operador
 - [Persona no OpenCode](feedback-opencode-persona.md) — trocar para a persona do papel antes de enviar
 - [Custo de externo](feedback-custo-externo.md) — todo papel externo com uso registrado entra no evento custo e no docs/custos.md
 - [Autônomo faz push](feedback-autonomo-push.md) — no autônomo o PM commita, empurra, abre PR e mescla
@@ -6,3 +6,4 @@
 - [Sem desperdício](feedback-sem-desperdicio.md) — nada de verificação repetida, polling ou relato longo
 
 - [Ritual do PM](feedback-ritual-pm.md) — custo, custos.md, memória e push antes de clear/compact
+- [Recomendação não para a fila](feedback-recomendacao-nao-para.md) — corrigir na hora, numa leva só
