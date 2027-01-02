@@ -158,7 +158,6 @@ def fenced_fixture(base: Path, source: Path, nodes: tuple[str, ...]) -> Path:
     return fixture
 
 
-@pending
 def test_A_I7_1_6_valid_fenced_answer_is_accepted(tmp_path: Path) -> None:
     reports = review(tmp_path, fenced_fixture(tmp_path, APPROVE_FIXTURE, NODES))
     lines = node_lines(read_text(reports / "t.jsonl"))
@@ -173,7 +172,6 @@ def test_A_I7_1_6_valid_fenced_answer_is_accepted(tmp_path: Path) -> None:
     assert "SQL injection via f-string" in report, report
 
 
-@pending
 def test_A_I7_1_7_fenced_answer_off_schema(tmp_path: Path) -> None:
     fixture = fenced_fixture(tmp_path, OFF_SCHEMA_FIXTURE, ("reviewer",))
     jsonl = read_text(review(tmp_path, fixture) / "t.jsonl")

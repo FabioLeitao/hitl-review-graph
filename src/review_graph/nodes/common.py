@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import re
 import sys
 import time
 import unicodedata
@@ -19,6 +20,14 @@ from review_graph.state import Finding, file_for_telemetry, ground
 MAX_ATTEMPTS = 2
 # Default MCP timeout in seconds, configurable via REVIEW_MCP_TIMEOUT env var
 MCP_TIMEOUT = float(os.environ.get("REVIEW_MCP_TIMEOUT", "30.0"))
+
+_FENCE = re.compile(r"\A```(?:json)?[ \t]*\r?\n(.*?)\r?\n?```\Z", re.DOTALL | re.IGNORECASE)
+
+
+def strip_fence(response: str) -> str:
+    """Remove one Markdown fence that wraps the whole response."""
+    match = _FENCE.match(response.strip())
+    return match.group(1) if match else response
 
 
 class FindingModel(BaseModel):
@@ -181,7 +190,7 @@ def call_node_model(
         response = ""
         try:
             response = model(node, prompt)
-            outcome = NodeResponse.model_validate_json(response)
+            outcome = NodeResponse.model_validate_json(strip_fence(response))
             total_latency += (clock() - started) * 1000
             add_tokens()
             return NodeOutcome(
