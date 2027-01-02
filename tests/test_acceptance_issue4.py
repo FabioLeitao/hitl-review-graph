@@ -740,7 +740,7 @@ class TestIncrementBModelNodes:
         run_to_gate(tmp_path, TEST_PY_DIFF, "fake_model_two_invalid.json", thread_id)
         report = approve(tmp_path, "fake_model_two_invalid.json", thread_id)
         assert "## Node status" in report
-        assert "- reviewer: inconclusive (attempts: 2)" in report
+        assert "- reviewer: inconclusive (attempts: 2, reason: schema_mismatch)" in report
 
 
 class TestStateModuleWorking:

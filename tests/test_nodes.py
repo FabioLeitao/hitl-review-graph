@@ -276,3 +276,216 @@ def test_D_I4_19_mcp_tool_call_of_file_outside_the_diff_has_no_name():
     assert len(calls) == 1
     assert calls[0]["file"] is None and calls[0]["file_len"] == len("AKIA-not-a-file")
     assert "AKIA" not in json.dumps(calls)
+
+
+# ---------------------------------------------------------------- I7.1
+
+
+def test_D_I7_1_1_classify_error_closed_categories() -> None:
+    from pydantic import ValidationError
+
+    from review_graph.model import ProviderError
+    from review_graph.nodes.common import NodeResponse, classify_error
+
+    def validation(text: str) -> ValidationError:
+        try:
+            NodeResponse.model_validate_json(text)
+        except ValidationError as exc:
+            return exc
+        raise AssertionError("expected ValidationError")
+
+    cases = [
+        (validation("not json"), "invalid_json"),
+        (validation('{"findings": 1}'), "schema_mismatch"),
+        (ProviderError("HTTP 500"), "http_500"),
+        (ProviderError("HTTP 429"), "http_429"),
+        (ProviderError("network error"), "network_error"),
+        (ProviderError("redirect refused"), "redirect_refused"),
+        (ProviderError("invalid response format: x"), "bad_response"),
+        (ProviderError("null content in response"), "bad_response"),
+        (ProviderError("unexpected error: TimeoutError"), "timeout"),
+        (RuntimeError("boom"), "unexpected_error"),
+    ]
+    for exc, expected in cases:
+        assert classify_error(exc) == expected, str(exc)
+
+
+def test_D_I7_1_2_reason_is_from_last_attempt_and_none_on_success() -> None:
+    from review_graph.model import ProviderError
+    from review_graph.nodes.common import call_node_model
+
+    errors = iter([ProviderError("HTTP 500"), ProviderError("network error")])
+
+    def failing(node: str, prompt: str) -> str:
+        raise next(errors)
+
+    assert call_node_model("reviewer", "p", failing).reason == "network_error"
+    assert call_node_model("reviewer", "p", lambda n, p: '{"findings": []}').reason is None
+
+
+def test_D_I7_1_3_served_model_sanitized_and_optional() -> None:
+    from review_graph.nodes.common import call_node_model
+
+    class Serving:
+        def __init__(self, response: str, served: str) -> None:
+            self.response, self.last_model = response, served
+
+        def __call__(self, node: str, prompt: str) -> str:
+            return self.response
+
+    assert (
+        call_node_model("reviewer", "p", Serving('{"findings": []}', "m-1")).served_model == "m-1"
+    )
+    assert call_node_model("reviewer", "p", Serving("not json", "m-2")).served_model == "m-2"
+    dirty = Serving('{"findings": []}', "a\nb\u0085\u2028\u202e" + "x" * 300)
+    assert call_node_model("reviewer", "p", dirty).served_model == ("ab" + "x" * 300)[:200]
+    assert call_node_model("reviewer", "p", lambda n, p: '{"findings": []}').served_model is None
+
+
+def test_D_I7_1_4_metrics_carry_keys_without_error_text() -> None:
+    from review_graph.graph import ReviewState
+    from review_graph.nodes.common import make_model_node
+    from review_graph.state import Diff
+
+    node = make_model_node("security", lambda n, p: "MARKER-9f3 not json")
+    update = node(ReviewState(diff=Diff(content=""), thread_id="t"))
+    assert update["metrics"]["security"]["reason"] == "invalid_json"
+    assert update["metrics"]["security"]["served_model"] is None
+    assert "MARKER-9f3" not in repr(update)
+
+
+@pytest.mark.parametrize(
+    "body, reason",
+    [
+        ('{"choices": null}', "bad_response"),
+        ('{"choices": [{"message": null}]}', "bad_response"),
+        ("[]", "bad_response"),
+        ('{"choices": [{"message": {"content": ["x"]}}]}', "bad_response"),
+        ('{"choices": [{"message": {"content": "{\\"findings\\": []}"}}]}', None),
+    ],
+)
+def test_D_I7_1_7_openai_provider_reason_and_served_model(body: str, reason: str | None) -> None:
+    import io
+
+    from review_graph.model import OpenAIProvider
+    from review_graph.nodes.common import call_node_model
+
+    class Response(io.BytesIO):
+        status = 200
+
+    class Opener:
+        def open(self, req: object, timeout: float) -> Response:
+            return Response(
+                ('{"model": "served-1", ' + body[1:] if body != "[]" else body).encode()
+            )
+
+    provider = OpenAIProvider("http://localhost", "k", "auto", "openai://localhost")
+    provider._opener = Opener()  # type: ignore[assignment]
+    outcome = call_node_model("reviewer", "p", provider)
+    assert outcome.reason == reason
+    assert outcome.served_model == (None if body == "[]" else "served-1")
+
+
+class _Opener:
+    """Replaces the urllib opener: each call pops a response body or raises."""
+
+    def __init__(self, *steps: object) -> None:
+        self.steps = list(steps)
+
+    def open(self, req: object, timeout: float) -> object:
+        import io
+
+        step = self.steps.pop(0)
+        if isinstance(step, BaseException):
+            raise step
+        response = io.BytesIO(str(step).encode())
+        response.status = 200  # type: ignore[attr-defined]
+        return response
+
+
+def _provider(*steps: object):
+    from review_graph.model import OpenAIProvider
+
+    provider = OpenAIProvider("http://localhost", "k", "auto", "openai://localhost")
+    provider._opener = _Opener(*steps)  # type: ignore[assignment]
+    return provider
+
+
+def test_D_I7_1_8_reason_from_the_real_provider_errors() -> None:
+    import io
+    import urllib.error
+    from email.message import Message
+
+    from review_graph.nodes.common import call_node_model, classify_error
+
+    def http(code: int) -> urllib.error.HTTPError:
+        return urllib.error.HTTPError("u", code, "m", Message(), io.BytesIO(b""))
+
+    cases = [
+        (http(429), "http_429"),
+        (urllib.error.URLError(OSError("refused")), "network_error"),
+        (urllib.error.URLError(TimeoutError()), "timeout"),
+        (TimeoutError(), "timeout"),
+        (RuntimeError(), "unexpected_error"),
+    ]
+    for error, expected in cases:
+        outcome = call_node_model("reviewer", "p", _provider(error, error))
+        assert outcome.reason == expected, repr(error)
+
+    from review_graph.model import ProviderError
+
+    assert classify_error(ProviderError("HTTP abc")) == "http_error"
+
+
+def test_D_I7_1_9_served_model_does_not_survive_a_failed_call() -> None:
+    import io
+    import urllib.error
+    from email.message import Message
+
+    from review_graph.nodes.common import call_node_model
+
+    error = urllib.error.HTTPError("u", 500, "m", Message(), io.BytesIO(b""))
+    provider = _provider('{"model": "served-1", "choices": null}', error)
+    outcome = call_node_model("reviewer", "p", provider)
+    assert (outcome.reason, outcome.served_model) == ("http_500", None)
+
+
+def test_D_I7_1_10_shape_and_length_of_unusable_response() -> None:
+    from review_graph.nodes.common import call_node_model
+
+    cases = [
+        ("  ", "empty"),
+        ("```json\n{}\n```", "fenced"),
+        ('{"findings": [', "truncated"),
+        ('{"findings": 1}', "json_like"),
+        ("I found nothing.", "prose"),
+    ]
+    for text, shape in cases:
+        outcome = call_node_model("reviewer", "p", lambda n, p, t=text: t)
+        assert (outcome.response_shape, outcome.response_len) == (shape, len(text))
+    ok = call_node_model("reviewer", "p", lambda n, p: '{"findings": []}')
+    assert (ok.response_shape, ok.response_len) == (None, None)
+
+
+def test_D_I7_1_11_broken_error_body_and_dropped_connection() -> None:
+    import http.client
+    import urllib.error
+    from email.message import Message
+
+    from review_graph.nodes.common import call_node_model
+
+    class Broken:
+        def read(self, *args: object) -> bytes:
+            raise ConnectionResetError
+
+        def close(self) -> None:
+            pass
+
+    cases = [
+        (urllib.error.HTTPError("u", 504, "m", Message(), Broken()), "http_504"),  # type: ignore[arg-type]
+        (http.client.RemoteDisconnected("closed"), "network_error"),
+        (http.client.IncompleteRead(b""), "network_error"),
+    ]
+    for error, expected in cases:
+        outcome = call_node_model("reviewer", "p", _provider(error, error))
+        assert outcome.reason == expected, repr(error)

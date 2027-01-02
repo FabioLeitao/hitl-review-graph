@@ -14,6 +14,7 @@ metadata:
 
 ## Telemetria e segredos
 - Uma função de "redação" que não redige nada, somada a um campo lido com `getattr(obj, "attr", None)` de um atributo que não existe, faz o teste de "sem segredo" passar sem testar nada. Confira se o campo gravado tem valor de verdade.
+- Chave nova num evento ou nas métricas testada só pela presença (`NODE_EVENT_KEYS`) ou no objeto intermediário (`NodeOutcome`): apagar a cópia para `metrics`/`.jsonl` não quebra nada. Peça um `run` que leia o valor no arquivo.
 - Escrita atômica por `NamedTemporaryFile`/`mkstemp` + `os.replace` cria o arquivo final com modo `0600`, e não pelo umask. Confira se algum consumidor lê o arquivo com outro usuário.
 - Um JSONL aberto em modo append duplica linhas quando a mesma thread roda de novo. Confira a ordem e a unicidade no `stats`.
 - Guarda que olha só o checkpoint (`checkpoints.db`) enquanto a evidência mora no `--reports-dir`: apagar uma pasta e não a outra reabre a thread e mistura eventos/`.md` antigos. Confira também os README que mandam "apagar o checkpoint".
@@ -47,12 +48,15 @@ metadata:
 - Exceção lançada **dentro** do `async with stdio_client(...)`/`ClientSession(...)` sai embrulhada em `ExceptionGroup` (task group do anyio 4). Um `except MinhaErro` fora deles não a pega. O MCP é chamado sobre os achados crus do modelo, antes do `keep_grounded`, então um `file="../x"` inventado dispara o caminho de erro.
 
 ## Provedor HTTP (`urllib`)
+- Chamada que pode falhar dentro de um `except` (`e.read()` no `HTTPError`) escapa dos `except` irmãos e troca a causa registrada. O `urllib` só embrulha em `URLError` a falha do envio: na leitura sobem `TimeoutError`, `RemoteDisconnected` e `IncompleteRead`.
+- Motivo em categoria fechada, criado para diagnóstico: liste as causas reais que caem na mesma categoria. Resposta vazia, cerca markdown, prosa e JSON truncado são todos `json_invalid` no pydantic.
 - O `urllib` segue 301/302/303 de um POST copiando o `Authorization` para qualquer host. Exemplos com `http://` mandam o Bearer em texto aberto.
 
 ## Empacotamento (sdist do hatchling)
 - O hatchling só lê o `.gitignore` da raiz. Ignora o `.gitignore` aninhado (`.claude/seguranca/`) e o ignore global do git (`.ai-memory.toml`, `.claude/settings.local.json`). Um `exclude` pontual só cobre o que vazou da última vez. Confira a lista do sdist sem pôr o PR no disco: `SdistBuilder(root, config=tomllib.loads(git show <sha>:pyproject.toml)).recurse_included_files()` contra o `git ls-files`, com o `main` como controle.
 
 ## Documentação
+- `.md` editado por script num commit `fix:` pode gravar `\n` como texto e engolir títulos. Rode `git show <sha>:<doc> | grep -nF '\n'` nos documentos que o PR muda.
 - Um guarda novo no código (por exemplo, recusar `http://`) quebra o exemplo do README que ninguém atualizou. Confira os exemplos contra as validações novas.
 - Um PR com `Closes #<n>` e um README desatualizado deixa aberto o critério "README com diagrama, como rodar, resultados e limitações" da issue.
 - Um commit de docs com o resultado de uma rodada real acrescenta a seção nova, mas deixa no mesmo README as frases antigas de "não exercitado", e o resumo dos números diverge da fonte citada. Faça `grep` pelas frases que o desenho manda tirar e confira cada número contra o comentário-fonte.

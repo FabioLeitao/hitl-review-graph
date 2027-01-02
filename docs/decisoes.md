@@ -267,3 +267,10 @@ As ADR-001 a ADR-007 são as decisões que estavam nos desenhos `docs/desenho/4.
 - **Contexto:** a SPEC pede `eval/run.py` e pelo menos 5 diffs, com um limpo, e ele não existia.
 - **Decisão:** 5 diffs com defeito e 2 limpos em `eval/`. Um defeito conta como achado quando um achado mantido aponta o arquivo e uma das linhas esperadas. Nó `inconclusive` ou achado descartado impede que um diff limpo conte como limpo. Todos os nós `inconclusive` dão saída 1.
 - **Consequências:** a nota é aproximada, porque o texto do claim não é julgado; o JSON guarda os achados para leitura humana. A rodada real é do operador, porque agente não lê a chave do provedor.
+
+## ADR-030: motivo do `inconclusive` em categoria fechada e modelo servido por nó
+
+- **Data:** 2027-01-02 · **Status:** aceita · **Decidiu:** project-manager, no desenho I7.1 (#72)
+- **Contexto:** o nó guardava `str(exc)` e o descartava; nem o `.jsonl` nem o `.md` diziam a causa. A mensagem do `ValidationError` ecoa a resposta do modelo, que pode conter o diff.
+- **Decisão:** grava-se só a categoria (`reason`) e o `last_model` do provedor (`served_model`), sem controles e cortado em 200. Em `invalid_json` e `schema_mismatch`, grava-se ainda a forma (`response_shape`) e o tamanho (`response_len`) da resposta, sem o texto.
+- **Consequências:** a causa é legível sem guardar a resposta crua. O `schema` do `.jsonl` continua 1.

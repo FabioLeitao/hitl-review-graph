@@ -716,6 +716,10 @@ VULNERABLE_DIFF = ROOT / "examples" / "vulnerable.diff"
 QUICKSTART = ROOT / "examples" / "fake_model_quickstart.json"
 NODES = ("reviewer", "security", "adversarial")
 NODE_EVENT_KEYS = {
+    "response_shape",
+    "response_len",
+    "reason",
+    "served_model",
     "schema",
     "event",
     "thread_id",
@@ -2275,3 +2279,14 @@ class TestI6ShowEscape:
 
         assert _main(["resume", t.id, "--approve", *t.dirs()]) == 0
         assert "\U000e0001" in t.md.read_text(encoding="utf-8")
+
+
+def test_D_I7_1_5_node_event_carries_reason_and_served_model() -> None:
+    from review_graph.cli import node_event
+
+    result = {
+        "decisions": {"reviewer": "inconclusive"},
+        "metrics": {"reviewer": {"reason": "http_error", "served_model": "m-1"}},
+    }
+    event = node_event("t", "reviewer", None, result)
+    assert (event["reason"], event["served_model"], event["schema"]) == ("http_error", "m-1", 1)
