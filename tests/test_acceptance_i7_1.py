@@ -3,7 +3,7 @@
 Only the CLI, its exit code/stdout and the files of the reports dir are used.
 No network: the provider is always `fake://`.
 
-A-I7.1-1 to A-I7.1-4 are pending = xfail(strict=True). A-I7.1-5 is [guarda] and has no mark.
+A-I7.1-5 is [guarda].
 Preparation steps fail with `pytest.fail` (via `prep`), never with AssertionError.
 """
 
@@ -27,8 +27,6 @@ OFF_SCHEMA_FIXTURE = FIXTURES_DIR / "fake_model_i71_off_schema.json"
 # In the invalid reviewer answer of both I7.1 fixtures. Bare ASCII, so JSON never escapes it.
 MARKER = "I71MARKERZQ"
 NODES = ("reviewer", "security", "adversarial")
-
-pending = pytest.mark.xfail(strict=True, raises=AssertionError, reason="pendente: tarefa I7.1")
 
 
 def cli(args: list[str]) -> subprocess.CompletedProcess:
@@ -92,17 +90,14 @@ def assert_inconclusive_with_reason(base: Path, fixture: Path, reason: str) -> N
     assert MARKER not in jsonl
 
 
-@pending
 def test_A_I7_1_1_invalid_json_reason_in_jsonl(tmp_path: Path) -> None:
     assert_inconclusive_with_reason(tmp_path, NOT_JSON_FIXTURE, "invalid_json")
 
 
-@pending
 def test_A_I7_1_2_schema_mismatch_reason_in_jsonl(tmp_path: Path) -> None:
     assert_inconclusive_with_reason(tmp_path, OFF_SCHEMA_FIXTURE, "schema_mismatch")
 
 
-@pending
 def test_A_I7_1_3_reason_in_markdown_report(tmp_path: Path) -> None:
     report = read_text(review(tmp_path, NOT_JSON_FIXTURE) / "t.md")
     lines = report.split("\n")
@@ -113,7 +108,6 @@ def test_A_I7_1_3_reason_in_markdown_report(tmp_path: Path) -> None:
     assert MARKER not in report
 
 
-@pending
 def test_A_I7_1_4_ok_node_has_null_reason(tmp_path: Path) -> None:
     lines = node_lines(read_text(review(tmp_path, APPROVE_FIXTURE) / "t.jsonl"))
     for node in NODES:

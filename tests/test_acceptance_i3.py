@@ -391,7 +391,7 @@ class TestI3Integration:
                 section.append(line)
         assert section == [
             "- reviewer: ok (attempts: 1)",
-            "- security: inconclusive (attempts: 2)",
+            "- security: inconclusive (attempts: 2, reason: schema_mismatch)",
             "- adversarial: ok (attempts: 1)",
         ], section
 

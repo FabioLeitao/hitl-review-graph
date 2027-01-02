@@ -276,3 +276,78 @@ def test_D_I4_19_mcp_tool_call_of_file_outside_the_diff_has_no_name():
     assert len(calls) == 1
     assert calls[0]["file"] is None and calls[0]["file_len"] == len("AKIA-not-a-file")
     assert "AKIA" not in json.dumps(calls)
+
+
+# ---------------------------------------------------------------- I7.1
+
+
+def test_D_I7_1_1_classify_error_closed_categories() -> None:
+    from pydantic import ValidationError
+
+    from review_graph.model import ProviderError
+    from review_graph.nodes.common import NodeResponse, classify_error
+
+    def validation(text: str) -> ValidationError:
+        try:
+            NodeResponse.model_validate_json(text)
+        except ValidationError as exc:
+            return exc
+        raise AssertionError("expected ValidationError")
+
+    cases = [
+        (validation("not json"), "invalid_json"),
+        (validation('{"findings": 1}'), "schema_mismatch"),
+        (ProviderError("HTTP 500"), "http_error"),
+        (ProviderError("network error"), "network_error"),
+        (ProviderError("redirect refused"), "redirect_refused"),
+        (ProviderError("invalid response format: x"), "bad_response"),
+        (ProviderError("null content in response"), "bad_response"),
+        (ProviderError("unexpected error: TimeoutError"), "unexpected_error"),
+        (RuntimeError("boom"), "unexpected_error"),
+    ]
+    for exc, expected in cases:
+        assert classify_error(exc) == expected, str(exc)
+
+
+def test_D_I7_1_2_reason_is_from_last_attempt_and_none_on_success() -> None:
+    from review_graph.model import ProviderError
+    from review_graph.nodes.common import call_node_model
+
+    errors = iter([ProviderError("HTTP 500"), ProviderError("network error")])
+
+    def failing(node: str, prompt: str) -> str:
+        raise next(errors)
+
+    assert call_node_model("reviewer", "p", failing).reason == "network_error"
+    assert call_node_model("reviewer", "p", lambda n, p: '{"findings": []}').reason is None
+
+
+def test_D_I7_1_3_served_model_sanitized_and_optional() -> None:
+    from review_graph.nodes.common import call_node_model
+
+    class Serving:
+        def __init__(self, response: str, served: str) -> None:
+            self.response, self.last_model = response, served
+
+        def __call__(self, node: str, prompt: str) -> str:
+            return self.response
+
+    assert (
+        call_node_model("reviewer", "p", Serving('{"findings": []}', "m-1")).served_model == "m-1"
+    )
+    assert call_node_model("reviewer", "p", Serving("not json", "m-2")).served_model == "m-2"
+    dirty = Serving('{"findings": []}', "a\nb" + "x" * 300)
+    assert call_node_model("reviewer", "p", dirty).served_model == ("ab" + "x" * 300)[:200]
+    assert call_node_model("reviewer", "p", lambda n, p: '{"findings": []}').served_model is None
+
+
+def test_D_I7_1_4_metrics_carry_keys_without_error_text() -> None:
+    from review_graph.graph import ReviewState
+    from review_graph.nodes.common import make_model_node
+    from review_graph.state import Diff
+
+    node = make_model_node("security", lambda n, p: "MARKER-9f3 not json")
+    update = node(ReviewState(diff=Diff(content=""), thread_id="t"))
+    assert update["metrics"]["security"]["reason"] == "invalid_json"
+    assert update["metrics"]["security"]["served_model"] is None
+    assert "MARKER-9f3" not in repr(update)
