@@ -1,4 +1,4 @@
-- [Estado das rodadas](rodada-em-andamento.md) — rodada 7: só #71 (gate HITL, esperando o operador) e #69
+- [Estado das rodadas](rodada-em-andamento.md) — gate HITL testado (#71 rejeitado); abertas #72 e #69
 - [Persona no OpenCode](feedback-opencode-persona.md) — trocar para a persona do papel antes de enviar
 - [Custo de externo](feedback-custo-externo.md) — todo papel externo com uso registrado entra no evento custo e no docs/custos.md
 - [Autônomo faz push](feedback-autonomo-push.md) — no autônomo o PM commita, empurra, abre PR e mescla
