@@ -4,15 +4,16 @@ from __future__ import annotations
 
 import asyncio
 import os
+import re
 import sys
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from review_graph.model import Provider
+from review_graph.model import Provider, ProviderError
 from review_graph.state import Finding, file_for_telemetry, ground
 
 MAX_ATTEMPTS = 2
@@ -44,6 +45,8 @@ class NodeOutcome:
     attempts: int
     latency_ms: int
     error: str | None
+    reason: str | None = None
+    served_model: str | None = None
     tokens: int | None = None
 
 
@@ -103,6 +106,34 @@ def _last_tokens(model: Provider) -> int | None:
     return value
 
 
+_CONTROL_CHARS = re.compile(r"[\x00-\x1f\x7f]")
+
+
+def classify_error(exc: Exception) -> str:
+    """Closed category for a failed attempt; never the exception text (it may echo the diff)."""
+    if isinstance(exc, ValidationError):
+        return "invalid_json" if exc.errors()[0]["type"] == "json_invalid" else "schema_mismatch"
+    if isinstance(exc, ProviderError):
+        message = str(exc)
+        if message.startswith("HTTP "):
+            return "http_error"
+        if message == "network error":
+            return "network_error"
+        if message == "redirect refused":
+            return "redirect_refused"
+        if message.startswith("invalid response format") or message == "null content in response":
+            return "bad_response"
+    return "unexpected_error"
+
+
+def _served_model(model: Provider) -> str | None:
+    """The provider's ``last_model``, without control characters, cut at 200."""
+    value = getattr(model, "last_model", None)
+    if not isinstance(value, str):
+        return None
+    return _CONTROL_CHARS.sub("", value)[:200] or None
+
+
 def call_node_model(
     node: str,
     prompt: str,
@@ -116,6 +147,7 @@ def call_node_model(
     """
     total_latency = 0.0
     error: str | None = None
+    reason: str | None = None
     tokens: int | None = None
 
     def add_tokens() -> None:
@@ -137,11 +169,14 @@ def call_node_model(
                 attempts=attempt,
                 latency_ms=round(total_latency),
                 error=None,
+                reason=None,
+                served_model=_served_model(model),
                 tokens=tokens,
             )
         except Exception as exc:
             total_latency += (clock() - started) * 1000
             add_tokens()
+            reason = classify_error(exc)
             error = str(exc)
 
     return NodeOutcome(
@@ -150,6 +185,8 @@ def call_node_model(
         attempts=MAX_ATTEMPTS,
         latency_ms=round(total_latency),
         error=error,
+        reason=reason,
+        served_model=_served_model(model),
         tokens=tokens,
     )
 
@@ -203,6 +240,8 @@ def make_model_node(
                 "attempts": outcome.attempts,
                 "latency_ms": outcome.latency_ms,
                 "tokens": outcome.tokens,
+                "reason": outcome.reason,
+                "served_model": outcome.served_model,
                 "kept": len(grounding.kept),
                 "dropped": len(grounding.dropped),
                 "reanchored": grounding.reanchored,

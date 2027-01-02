@@ -55,6 +55,11 @@ def render_report(
     if decisions:
         report_lines.append("\n## Node status")
         for node, status in decisions.items():
-            report_lines.append(f"- {node}: {status} (attempts: {metrics[node]['attempts']})")
+            details = [f"attempts: {metrics[node]['attempts']}"]
+            if metrics[node].get("reason") is not None:
+                details.append(f"reason: {metrics[node]['reason']}")
+            if metrics[node].get("served_model") is not None:
+                details.append(f"model: {one_line(metrics[node]['served_model'])}")
+            report_lines.append(f"- {node}: {status} ({', '.join(details)})")
 
     return "\n".join(report_lines)

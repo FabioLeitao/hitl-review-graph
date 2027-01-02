@@ -140,6 +140,8 @@ def node_event(thread_id: str, node: str, model_spec: str | None, result: dict) 
         "latency_ms": metrics.get("latency_ms", 0),
         "tokens": metrics.get("tokens"),
         "result": result.get("decisions", {}).get(node, "inconclusive"),
+        "reason": metrics.get("reason"),
+        "served_model": metrics.get("served_model"),
         "kept": metrics.get("kept", 0),
         "dropped": metrics.get("dropped", 0),
         "reanchored": list(metrics.get("reanchored", [])),

@@ -9,6 +9,8 @@ e o projeto usa [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Added
 
+- Nó `inconclusive` agora diz por quê: `reason` (categoria fechada, nunca o texto do erro) e
+  `served_model` nas métricas, no `.jsonl` e no `.md` (I7.1, issue #72, ADR-030).
 - Timeouts configuráveis por ambiente: `REVIEW_MCP_TIMEOUT` (padrão 30 s, da subida do
   servidor até a resposta) e `REVIEW_API_TIMEOUT` (padrão 60 s). A ferramenta MCP
   normaliza o caminho com NFKC antes de validar, como defesa em profundidade (ADR-026).
