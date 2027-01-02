@@ -3,7 +3,7 @@
 Only the CLI, its exit code/stdout and the files of the reports dir are used.
 No network: the provider is always `fake://`.
 
-A-I7.1-5 is [guarda]. A-I7.1-6 and A-I7.1-7 (second PR: fenced answers) are [novo].
+A-I7.1-5 is [guarda]. A-I7.1-6 and A-I7.1-7 cover fenced answers.
 Preparation steps fail with `pytest.fail` (via `prep`), never with AssertionError.
 """
 
@@ -27,10 +27,6 @@ OFF_SCHEMA_FIXTURE = FIXTURES_DIR / "fake_model_i71_off_schema.json"
 # In the invalid reviewer answer of both I7.1 fixtures. Bare ASCII, so JSON never escapes it.
 MARKER = "I71MARKERZQ"
 NODES = ("reviewer", "security", "adversarial")
-
-pending = pytest.mark.xfail(
-    strict=True, raises=AssertionError, reason="pendente: tarefa I7.1 (segundo PR)"
-)
 
 
 def cli(args: list[str]) -> subprocess.CompletedProcess:
