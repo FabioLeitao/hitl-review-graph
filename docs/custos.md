@@ -9,6 +9,7 @@
 | 6 | 2026-12-18 19:15 → 2026-12-19 | US$ 18,25 (PM 7,19; revisor-senior 4,21; revisor-cego 3,50; QA 1,79; backend 1,33; outros 0,23) | #58 e #62 (I6) mesclados; #66 aprovado, esperando o merge |
 | 7 | 2026-12-19 17:59 → 2027-01-02 | US$ 1,48 (PM 1,36; outros 0,13; 11 chamadas claude-sonnet-5-6 sem preço, fora do total) | nada pelo PM; #71 (piloto do gate HITL) aberto |
 | 8 | 2027-01-02 09:54 | US$ 0,07 (39 chamadas claude-sonnet-5-6 sem preço, fora do total) | nada mesclado; piloto do gate HITL, #72 aberta |
+| 9 | 2027-01-02 10:56 | US$ 0,18 (sessão sem agente 0,14; QA 0,03; cyber 0,01; claude-sonnet-5-6 e claude-opus-5-6 sem preço, fora do total) | #73 mesclado; #74 aberto; OpenCode e Hermes US$ 0 |
 
 ## Rodada 4, desde 2026-12-08T15:56 UTC
 US$ 70,48. Por tarefa: I3 25,71 · I4 17,61 · coordenação 11,12 · I4.12 5,11 · I5 3,21 · outros 7,72. Entregas: I3 (integração com o PA, E-I3-1 real passou), I4 (épico de 11 issues), I4.12. Externos: OpenCode no Auto (US$ 0). Chamou a atenção: I3 com três ciclos de revisão em risco alto; incidentes de índice compartilhado no clone. Evento: #5 issuecomment-7534938247.
@@ -30,3 +31,7 @@ US$ 1,48, sem as 11 chamadas do claude-sonnet-5-6 (sem preço na tabela). Por ag
 ## Rodada 8, desde 2027-01-02T09:54 UTC
 
 US$ 0,07 (sem agente), fora 39 chamadas do claude-sonnet-5-6 sem preço na tabela. Piloto do gate HITL: #71 rejeitado e não mesclado; #72 aberta.
+
+## Rodada 9, desde 2027-01-02T10:56 UTC
+
+US$ 0,18 (sem agente 0,14; qa-senior 0,03; cyber-senior 0,01), fora 122 chamadas do claude-sonnet-5-6 e 31 do claude-opus-5-6 sem preço. Por tarefa: I7.1 0,06; sem tarefa 0,12. #73 mesclado, #74 aberto. Externos (OpenCode, Hermes) US$ 0.

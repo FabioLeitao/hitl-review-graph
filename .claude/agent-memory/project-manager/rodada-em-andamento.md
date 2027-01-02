@@ -1,16 +1,16 @@
 ---
 name: rodada-em-andamento
-description: Estado após a rodada 7 (2027-01-02): fila antiga fechada; só o PR #71 (piloto do gate HITL) e a #69
+description: Estado após a rodada 9 (2027-01-02): #73 mesclado, PR #74 (I7.1) espera o operador
 metadata:
   type: project
 ---
 
-**Rodada 7 (2027-01-02, evento na #5).** Fila antiga (#57 a #67) fechada em 2027-01-01. Abertas: #69 (orjson sem patch publicado, conferir) e #5.
+**Rodada 9 fechada (2027-01-02).** #73 (testes I7.1) mesclado. PR #74 (I7.1, SHA 71e6478) aberto: CI verde, revisor-cego deu ressalvas (parecer em .claude/revisao-cega/pr74-71e64782.md); falta o revisor-senior.
 
-**Gate HITL testado (2027-01-02):** #71 rejeitado pelo operador (bloqueio confirmado), não mesclar; fechar só por ordem. Wrapper do host: `hitl-gate run|show|approve|reject|check <pr>` (aprovar/rejeitar é só do operador). Instalação global do framework não foi atualizada (o operador quer passos pontuais, só neste repo). #72 [I7.1]: nós inconclusive sem motivo.
+**Espera o usuário:** (1) alerta do ci_local.py (saída 4) em 4 arquivos de .ruff_cache; (2) matriz da cyber (matriz-invalida: tirar os campos `model` de ~/.config/claude-pm/cano-matriz-pr-luna-haiku.json, testado em cópia); (3) execução real com o provedor antes de fechar a #72 (recomendado antes do merge do #74, no mesmo PR).
 
-**Rodada 8 fechada (2027-01-02).** Próximo: "continue" → #72 (gate inconclusive). #71 aberto até o operador mandar fechar. Caminho approve do gate não testado hoje.
+**Sugestões do #74 sem destino ainda:** README sem reason/served_model; HTTP 200 malformado vira unexpected_error/schema_mismatch; sem teste ligando last_model a served_model; served_model passa U+0085/U+2028/U+202E.
 
-**Não há `docs/plano.md`:** o `fila.py` falha; a fila sai das issues e PRs.
+**Não há `docs/plano.md`:** a fila sai das issues e PRs. #69 espera patch do orjson.
 
-**How to apply:** o merge pelo PM já foi barrado pelo modo automático; pedir ao usuário nomeando o PR.
+**How to apply:** no OpenCode, se o dev voltar a categorias antigas, é por ler comentário superado na #72.
