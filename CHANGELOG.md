@@ -94,6 +94,7 @@ e o projeto usa [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 - Um servidor MCP que trava ou não sobe não para mais o `run` (ADR-026, #8).
 - `review stats` não cria o `--reports-dir` nem mostra um `Errno` cru (#65).
 - Um spec de modelo que não pode ser interpretado é redigido por inteiro na telemetria (#8).
+- Resposta do modelo envolta em uma cerca de código Markdown é aceita (strip_fence, #72).
 
 ## [0.1.0] - 2026-12-07
 

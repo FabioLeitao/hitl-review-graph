@@ -489,3 +489,91 @@ def test_D_I7_1_11_broken_error_body_and_dropped_connection() -> None:
     for error, expected in cases:
         outcome = call_node_model("reviewer", "p", _provider(error, error))
         assert outcome.reason == expected, repr(error)
+
+
+# ---------------------------------------------------------------- I7.1 Second PR: strip_fence
+
+
+def test_D_I7_1_12_strip_fence_valid_fenced_response() -> None:
+    from review_graph.nodes.common import strip_fence
+
+    # Valid fenced JSON with "json" language
+    response = '```json\n{\n  "findings": [\n    {\n      "file": "src/app.py",\n      "line": 1,\n      "severity": "high",\n      "claim": "Unsafe code",\n      "evidence": "changed code"\n    }\n  ]\n}```'
+    expected = '{\n  "findings": [\n    {\n      "file": "src/app.py",\n      "line": 1,\n      "severity": "high",\n      "claim": "Unsafe code",\n      "evidence": "changed code"\n    }\n  ]\n}'
+    result = strip_fence(response)
+    assert result == expected
+
+    # Fenced without language
+    response_no_lang = '```\n{\n  "findings": []\n}```'
+    result_no_lang = strip_fence(response_no_lang)
+    assert result_no_lang == '{\n  "findings": []\n}'
+
+    # Uppercase JSON
+    response_upper = '```JSON\n{"findings": []}```'
+    result_upper = strip_fence(response_upper)
+    assert result_upper == '{"findings": []}'
+
+    # CRLF line endings
+    response_crlf = '```json\r\n{"findings": []}\r\n```'
+    result_crlf = strip_fence(response_crlf)
+    assert result_crlf == '{"findings": []}'
+
+    # Whitespace around fence
+    response_space = '  ```json\n{"findings": []}\n```  '
+    result_space = strip_fence(response_space)
+    assert result_space == '{"findings": []}'
+
+    # No fence returns same
+    response_plain = '{"findings": []}'
+    result_plain = strip_fence(response_plain)
+    assert result_plain == response_plain
+
+
+def test_D_I7_1_13_strip_fence_invalid_fenced_response() -> None:
+    from review_graph.nodes.common import call_node_model, strip_fence
+
+    # Text before fence
+    response_before = 'some text```json\n{"findings": []}\n```'
+    result_before = strip_fence(response_before)
+    assert result_before == response_before
+
+    # Text after fence
+    response_after = '```json\n{"findings": []}\n```\nmore text'
+    result_after = strip_fence(response_after)
+    assert result_after == response_after
+
+    # Unclosed fence
+    response_unclosed = '```json\n{"findings": []}\n'
+    result_unclosed = strip_fence(response_unclosed)
+    assert result_unclosed == response_unclosed
+
+    # Python fence (not JSON)
+    response_python = "```python\nprint('hello')\n```"
+    result_python = strip_fence(response_python)
+    assert result_python == response_python
+
+    # Two fences in sequence
+    response_two = '```json\n{"findings": []}\n```\n```json\n{"findings": []}\n```'
+    # Two fences: the outer match leaves an inner text that is not JSON
+
+    # Verify node becomes inconclusive with invalid_json for these cases
+    for response in [
+        response_before,
+        response_after,
+        response_unclosed,
+        response_python,
+        response_two,
+    ]:
+        outcome = call_node_model("reviewer", "p", lambda n, p, r=response: r)
+        assert outcome.status == "inconclusive"
+        assert outcome.reason == "invalid_json"
+
+
+def test_D_I7_1_14_strip_fence_backticks_inside_json_string() -> None:
+    from review_graph.nodes.common import strip_fence
+
+    # Backticks inside a JSON string value (evidence)
+    response = '```json\n{\n  "findings": [\n    {\n      "file": "src/app.py",\n      "line": 1,\n      "severity": "high",\n      "claim": "Code has backticks",\n      "evidence": "```js x ``` y"\n    }\n  ]\n}```'
+    expected = '{\n  "findings": [\n    {\n      "file": "src/app.py",\n      "line": 1,\n      "severity": "high",\n      "claim": "Code has backticks",\n      "evidence": "```js x ``` y"\n    }\n  ]\n}'
+    result = strip_fence(response)
+    assert result == expected
