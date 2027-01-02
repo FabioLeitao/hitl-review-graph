@@ -1,4 +1,4 @@
-- [Estado das rodadas](rodada-em-andamento.md) — rodada 6 fechada 2026-12-19; fila #57, #61, #64, #65, #67, #18, #8
+- [Estado das rodadas](rodada-em-andamento.md) — rodada 7: só #71 (gate HITL, esperando o operador) e #69
 - [Persona no OpenCode](feedback-opencode-persona.md) — trocar para a persona do papel antes de enviar
 - [Custo de externo](feedback-custo-externo.md) — todo papel externo com uso registrado entra no evento custo e no docs/custos.md
 - [Autônomo faz push](feedback-autonomo-push.md) — no autônomo o PM commita, empurra, abre PR e mescla
