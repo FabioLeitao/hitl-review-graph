@@ -241,3 +241,16 @@ def test_D_I7_1_6_report_node_status_shows_only_present_details() -> None:
     assert "- reviewer: inconclusive (attempts: 2, reason: invalid_json, model: m-1)" in text
     assert "- security: inconclusive (attempts: 2, reason: http_error)" in text
     assert "- adversarial: ok (attempts: 1)" in text
+
+
+def test_D_I7_1_6_ok_node_shows_served_model_without_reason() -> None:
+    from review_graph.report import render_report
+    from review_graph.state import Diff
+
+    text = render_report(
+        [],
+        Diff(content=""),
+        {"reviewer": "ok"},
+        {"reviewer": {"attempts": 1, "reason": None, "served_model": "m-1"}},
+    )
+    assert "- reviewer: ok (attempts: 1, model: m-1)" in text

@@ -384,3 +384,67 @@ def test_D_I7_1_7_openai_provider_reason_and_served_model(body: str, reason: str
     outcome = call_node_model("reviewer", "p", provider)
     assert outcome.reason == reason
     assert outcome.served_model == (None if body == "[]" else "served-1")
+
+
+class _Opener:
+    """Replaces the urllib opener: each call pops a response body or raises."""
+
+    def __init__(self, *steps: object) -> None:
+        self.steps = list(steps)
+
+    def open(self, req: object, timeout: float) -> object:
+        import io
+
+        step = self.steps.pop(0)
+        if isinstance(step, BaseException):
+            raise step
+        response = io.BytesIO(str(step).encode())
+        response.status = 200  # type: ignore[attr-defined]
+        return response
+
+
+def _provider(*steps: object):
+    from review_graph.model import OpenAIProvider
+
+    provider = OpenAIProvider("http://localhost", "k", "auto", "openai://localhost")
+    provider._opener = _Opener(*steps)  # type: ignore[assignment]
+    return provider
+
+
+def test_D_I7_1_8_reason_from_the_real_provider_errors() -> None:
+    import io
+    import urllib.error
+    from email.message import Message
+
+    from review_graph.nodes.common import call_node_model, classify_error
+
+    def http(code: int) -> urllib.error.HTTPError:
+        return urllib.error.HTTPError("u", code, "m", Message(), io.BytesIO(b""))
+
+    cases = [
+        (http(429), "http_429"),
+        (urllib.error.URLError(OSError("refused")), "network_error"),
+        (urllib.error.URLError(TimeoutError()), "timeout"),
+        (TimeoutError(), "timeout"),
+        (RuntimeError(), "unexpected_error"),
+    ]
+    for error, expected in cases:
+        outcome = call_node_model("reviewer", "p", _provider(error, error))
+        assert outcome.reason == expected, repr(error)
+
+    from review_graph.model import ProviderError
+
+    assert classify_error(ProviderError("HTTP abc")) == "http_error"
+
+
+def test_D_I7_1_9_served_model_does_not_survive_a_failed_call() -> None:
+    import io
+    import urllib.error
+    from email.message import Message
+
+    from review_graph.nodes.common import call_node_model
+
+    error = urllib.error.HTTPError("u", 500, "m", Message(), io.BytesIO(b""))
+    provider = _provider('{"model": "served-1", "choices": null}', error)
+    outcome = call_node_model("reviewer", "p", provider)
+    assert (outcome.reason, outcome.served_model) == ("http_500", None)

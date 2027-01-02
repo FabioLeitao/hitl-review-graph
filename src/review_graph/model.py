@@ -107,7 +107,9 @@ class OpenAIProvider:
         except urllib.error.HTTPError as e:
             e.read()  # consume body to avoid resource warning
             raise ProviderError(f"HTTP {e.code}") from None
-        except urllib.error.URLError:
+        except urllib.error.URLError as e:
+            if isinstance(e.reason, TimeoutError):  # connect or send timeout
+                raise ProviderError("unexpected error: TimeoutError") from None
             raise ProviderError("network error") from None
         except ProviderError:
             raise  # Re-raise ProviderError (e.g., redirect refused) without wrapping
